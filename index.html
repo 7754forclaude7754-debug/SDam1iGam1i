@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Мини-игры</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<style>
+  body { font-family: system-ui, sans-serif; margin: 0; padding: 16px; background: var(--tg-theme-bg-color, #fff); color: var(--tg-theme-text-color, #111); text-align: center; }
+  button { font-size: 18px; padding: 10px 16px; margin: 4px; border-radius: 10px; border: none; background: var(--tg-theme-button-color, #3390ec); color: var(--tg-theme-button-text-color, #fff); }
+  input { font-size: 18px; padding: 8px; width: 140px; text-align: center; }
+  .board { display: grid; grid-template-columns: repeat(3, 80px); gap: 6px; justify-content: center; margin: 16px auto; }
+  .cell { height: 80px; font-size: 40px; background: #eee; border-radius: 8px; }
+  .hidden { display: none; }
+  #status { min-height: 24px; margin: 12px 0; }
+</style>
+</head>
+<body>
+<h2>Мини-игры</h2>
+<div id="status">Подключение...</div>
+
+<div id="menu" class="hidden">
+  <button onclick="createRoom('rps')">Камень-ножницы-бумага</button>
+  <button onclick="createRoom('ttt')">Крестики-нолики</button>
+  <div style="margin-top:12px">
+    <input id="code" placeholder="Код комнаты"> <button onclick="joinRoom()">Войти</button>
+  </div>
+</div>
+
+<div id="rps" class="hidden">
+  <p>Ваш ход:</p>
+  <button onclick="move('rock')">Камень</button>
+  <button onclick="move('scissors')">Ножницы</button>
+  <button onclick="move('paper')">Бумага</button>
+</div>
+
+<div id="ttt" class="hidden">
+  <div class="board" id="board"></div>
+</div>
+
+<div id="stats"></div>
+<button id="back" class="hidden" onclick="location.reload()">В меню</button>
+
+<script>
+const tg = window.Telegram && window.Telegram.WebApp;
+if (tg) { tg.ready(); tg.expand(); }
+const $ = id => document.getElementById(id);
+const setStatus = t => $('status').textContent = t;
+const show = id => { ['menu','rps','ttt'].forEach(x => $(x).classList.add('hidden')); if (id) $(id).classList.remove('hidden'); };
+
+const proto = location.protocol === 'https:' ? 'wss' : 'ws';
+const ws = new WebSocket(`${proto}://${location.host}/ws`);
+let myTurn = false, myId = null, mySeat = null;
+
+ws.onopen = () => ws.send(JSON.stringify({ type: 'auth', initData: tg ? tg.initData : '' }));
+ws.onmessage = e => handle(JSON.parse(e.data));
+ws.onclose = () => setStatus('Соединение потеряно, обновите страницу');
+
+function send(obj) { ws.send(JSON.stringify(obj)); }
+function createRoom(game) { send({ type: 'create_room', game }); }
+function joinRoom() { send({ type: 'join_room', code: $('code').value.trim() }); }
+function move(m) { send({ type: 'rps_move', move: m }); }
+function tttMove(cell) { if (myTurn) send({ type: 'ttt_move', cell }); }
+
+const RPS_NAME = { rock: 'Камень', scissors: 'Ножницы', paper: 'Бумага' };
+const OUT = { win: 'Победа', loss: 'Поражение', draw: 'Ничья' };
+
+function renderBoard(board) {
+  $('board').innerHTML = '';
+  board.forEach((v, i) => {
+    const b = document.createElement('button');
+    b.className = 'cell'; b.textContent = v || '';
+    b.onclick = () => tttMove(i);
+    $('board').appendChild(b);
+  });
+}
+
+async function loadStats() {
+  const rows = await (await fetch('/api/stats')).json();
+  $('stats').innerHTML = '<h3>Статистика</h3>' + (rows.length
+    ? '<table style="margin:auto"><tr><th>Игрок</th><th>Игра</th><th>В</th><th>П</th><th>Н</th></tr>' +
+      rows.map(r => `<tr><td>${r.name}</td><td>${r.game === 'rps' ? 'КНБ' : 'Крестики'}</td><td>${r.wins}</td><td>${r.losses}</td><td>${r.draws}</td></tr>`).join('') + '</table>'
+    : 'Пока нет партий');
+}
+
+function handle(m) {
+  if (m.type === 'error') return setStatus(m.message);
+  if (m.type === 'authed') { myId = m.user.id; setStatus('Привет, ' + m.user.name); show('menu'); loadStats(); return; }
+  if (m.type === 'room') {
+    mySeat = m.seat;
+    if (m.waiting) return setStatus('Код комнаты: ' + m.code + ' — отправьте другу. Ждём второго игрока...');
+    setStatus('Игра началась!');
+    if (m.game === 'rps') { show('rps'); setStatus('Выберите ход'); }
+    else { show('ttt'); renderBoard(Array(9).fill(null)); myTurn = mySeat === 0; setStatus(myTurn ? 'Ваш ход: вы играете X' : 'Ход соперника'); }
+    return;
+  }
+  if (m.type === 'waiting_move') return setStatus('Ход принят, ждём соперника...');
+  if (m.type === 'rps_result') {
+    const ids = Object.keys(m.moves);
+    const mine = ids.find(id => String(id) === String(myId));
+    const theirs = ids.find(id => String(id) !== String(myId));
+    setStatus(`Вы: ${RPS_NAME[m.moves[mine]]}, соперник: ${RPS_NAME[m.moves[theirs]]} — ${OUT[m.outcomes[mine]]}`);
+    $('back').classList.remove('hidden'); loadStats(); return;
+  }
+  if (m.type === 'ttt_state') {
+    renderBoard(m.board);
+    if (m.winner) {
+      const mine = m.outcomes && m.outcomes[myId];
+      setStatus(mine ? OUT[mine] : (m.winner === 'draw' ? 'Ничья' : ''));
+      myTurn = false; loadStats(); return;
+    }
+    myTurn = m.turn === mySeat;
+    setStatus(myTurn ? 'Ваш ход' : 'Ход соперника');
+    return;
+  }
+  if (m.type === 'opponent_left') { setStatus('Соперник вышел из игры'); $('back').classList.remove('hidden'); }
+}
+</script>
+</body>
+</html>

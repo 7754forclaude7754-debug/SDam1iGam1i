@@ -8,6 +8,44 @@ const { WebSocketServer } = require('ws');
 const PORT = process.env.PORT || 3000;
 const BOT_TOKEN = process.env.BOT_TOKEN; // задаётся в Render, не в коде
 const DB_PATH = process.env.DB_PATH || path.join(__dirname, 'data.db');
+const APP_URL = process.env.APP_URL || process.env.RENDER_EXTERNAL_URL || 'https://sdam1igam1i.onrender.com';
+// Секретный путь webhook: без токена его нельзя угадать
+const WEBHOOK_PATH = '/tg/' + crypto.createHash('sha256').update(BOT_TOKEN || 'dev').digest('hex').slice(0, 24);
+
+const START_TEXT = `Привет! 👋 Добро пожаловать в Мини-игры.
+
+🪨 Камень-ножницы-бумага
+❌ Крестики-нолики
+📊 Общая статистика и таблица лидеров
+
+Нажмите «Играть», создайте комнату и отправьте код другу.
+
+👨‍💻 Автор: @SDam1iG
+📅 Версия: 1.0
+💬 Есть идея или нашли ошибку? Напишите автору.`;
+
+// Вызов Telegram Bot API
+async function tgApi(method, body) {
+  if (!BOT_TOKEN) return null;
+  const r = await fetch(`https://api.telegram.org/bot${BOT_TOKEN}/${method}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body)
+  });
+  return r.json().catch(() => null);
+}
+
+// Обработка обновлений от Telegram: отвечаем на /start кнопкой Web App
+async function handleUpdate(update) {
+  const msg = update.message;
+  if (!msg || !msg.text || msg.chat.type !== 'private') return;
+  if (!/^\/start(@\w+)?(\s|$)/.test(msg.text)) return;
+  await tgApi('sendMessage', {
+    chat_id: msg.chat.id,
+    text: START_TEXT,
+    reply_markup: { inline_keyboard: [[{ text: '🎮 Играть', web_app: { url: APP_URL } }]] }
+  });
+}
 
 if (!BOT_TOKEN) console.warn('BOT_TOKEN не задан: проверка Telegram отключена (только для разработки)');
 
@@ -57,6 +95,16 @@ const server = http.createServer((req, res) => {
       GROUP BY r.player_id, r.game ORDER BY wins DESC LIMIT 100`).all();
     res.writeHead(200, { 'Content-Type': 'application/json' });
     return res.end(JSON.stringify(rows));
+  }
+
+  if (req.method === 'POST' && url.pathname === WEBHOOK_PATH) {
+    let body = '';
+    req.on('data', chunk => { body += chunk; if (body.length > 1e6) req.destroy(); });
+    req.on('end', () => {
+      res.writeHead(200); res.end('ok'); // отвечаем сразу, чтобы Telegram не повторял запрос
+      try { handleUpdate(JSON.parse(body)).catch(e => console.error('handleUpdate', e)); } catch (e) { console.error('bad update', e); }
+    });
+    return;
   }
 
   let file = url.pathname === '/' ? '/index.html' : url.pathname;
@@ -185,4 +233,11 @@ wss.on('connection', ws => {
   });
 });
 
-server.listen(PORT, () => console.log(`Server on port ${PORT}`));
+server.listen(PORT, () => {
+  console.log(`Server on port ${PORT}`);
+  if (BOT_TOKEN) {
+    tgApi('setWebhook', { url: APP_URL + WEBHOOK_PATH, allowed_updates: ['message'] })
+      .then(r => console.log('setWebhook:', JSON.stringify(r)))
+      .catch(e => console.error('setWebhook error', e));
+  }
+});

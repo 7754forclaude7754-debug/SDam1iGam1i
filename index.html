@@ -1,0 +1,380 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Мини-игры</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Roboto+Flex:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+  /* Material 3 Expressive: тональная палитра, крупные скругления, пружинные переходы */
+  :root {
+    --primary: #6750A4;
+    --on-primary: #FFFFFF;
+    --primary-container: #EADDFF;
+    --on-primary-container: #21005D;
+    --secondary-container: #E8DEF8;
+    --tertiary: #7D5260;
+    --tertiary-container: #FFD8E4;
+    --on-tertiary-container: #31111D;
+    --surface: #FEF7FF;
+    --surface-high: #ECE6F0;
+    --surface-highest: #E6E0E9;
+    --on-surface: #1D1B20;
+    --on-surface-variant: #49454F;
+    --outline: #79747E;
+    --error: #B3261E;
+    --shadow: 0 6px 18px rgba(33, 0, 93, .12);
+    --spring: cubic-bezier(.34, 1.56, .64, 1);
+    --emph: cubic-bezier(.2, 0, 0, 1);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --primary: #D0BCFF;
+      --on-primary: #381E72;
+      --primary-container: #4F378B;
+      --on-primary-container: #EADDFF;
+      --secondary-container: #4A4458;
+      --tertiary: #EFB8C8;
+      --tertiary-container: #633B48;
+      --on-tertiary-container: #FFD8E4;
+      --surface: #141218;
+      --surface-high: #2B2930;
+      --surface-highest: #36343B;
+      --on-surface: #E6E1E5;
+      --on-surface-variant: #CAC4D0;
+      --outline: #938F99;
+      --error: #F2B8B5;
+      --shadow: 0 6px 18px rgba(0, 0, 0, .4);
+    }
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { height: 100%; }
+  body {
+    margin: 0;
+    font-family: 'Roboto Flex', system-ui, -apple-system, sans-serif;
+    background: var(--surface);
+    color: var(--on-surface);
+    padding: env(safe-area-inset-top, 0) 16px env(safe-area-inset-bottom, 0);
+  }
+  .wrap { max-width: 520px; margin: 0 auto; padding: 16px 0 32px; }
+
+  /* Шапка */
+  .top { padding: 20px 8px 8px; }
+  .top .kicker { font-size: 14px; color: var(--on-surface-variant); letter-spacing: .4px; }
+  .top h1 { margin: 4px 0 0; font-size: 36px; line-height: 1.1; font-weight: 700; letter-spacing: -.5px; }
+
+  /* Статус-пилюля */
+  #status {
+    margin: 14px 0;
+    padding: 12px 18px;
+    border-radius: 999px;
+    background: var(--secondary-container);
+    color: var(--on-surface);
+    font-size: 15px;
+    text-align: center;
+    min-height: 44px;
+    transition: transform .5s var(--spring), background .3s var(--emph);
+  }
+  #status.pulse { transform: scale(1.04); }
+
+  /* Карточки режимов */
+  .modes { display: grid; gap: 12px; margin-top: 8px; }
+  .mode {
+    width: 100%;
+    border: none;
+    text-align: left;
+    padding: 22px 22px;
+    border-radius: 32px;
+    background: var(--primary-container);
+    color: var(--on-primary-container);
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    box-shadow: var(--shadow);
+    transition: border-radius .4s var(--spring), transform .25s var(--spring);
+  }
+  .mode:nth-child(2) { background: var(--tertiary-container); color: var(--on-tertiary-container); border-radius: 28px; }
+  .mode:active { transform: scale(.96); border-radius: 48px; }
+  .mode .icon {
+    flex: 0 0 56px; height: 56px; border-radius: 20px;
+    background: var(--surface); display: grid; place-items: center;
+  }
+  .mode .title { font-size: 20px; font-weight: 700; }
+  .mode .sub { font-size: 14px; opacity: .8; margin-top: 2px; }
+
+  /* Поле ввода кода */
+  .join {
+    margin-top: 16px;
+    padding: 18px;
+    border-radius: 28px;
+    background: var(--surface-high);
+    display: flex; gap: 10px; align-items: center;
+  }
+  .join input {
+    flex: 1; min-width: 0;
+    font: inherit; font-size: 18px; letter-spacing: 3px; text-transform: lowercase;
+    padding: 14px 16px; border-radius: 20px; border: 2px solid transparent;
+    background: var(--surface); color: var(--on-surface);
+    outline: none; transition: border-color .2s var(--emph);
+  }
+  .join input:focus { border-color: var(--primary); }
+  .btn {
+    font: inherit; font-size: 16px; font-weight: 700;
+    padding: 14px 22px; border: none; border-radius: 999px; cursor: pointer;
+    background: var(--primary); color: var(--on-primary);
+    box-shadow: var(--shadow);
+    transition: transform .25s var(--spring), border-radius .3s var(--spring);
+  }
+  .btn:active { transform: scale(.94); border-radius: 24px; }
+  .btn.tonal { background: var(--secondary-container); color: var(--on-surface); }
+  .btn.wide { width: 100%; margin-top: 16px; padding: 16px; }
+
+  /* Игровые зоны */
+  .game {
+    margin-top: 16px; padding: 22px; border-radius: 32px;
+    background: var(--surface-high); text-align: center;
+  }
+  .game .prompt { font-size: 16px; color: var(--on-surface-variant); margin-bottom: 14px; }
+  .choices { display: flex; justify-content: center; gap: 12px; flex-wrap: wrap; }
+  .choice {
+    width: 96px; height: 96px; border: none; border-radius: 30px;
+    font-size: 40px; cursor: pointer;
+    background: var(--primary); color: var(--on-primary);
+    box-shadow: var(--shadow);
+    transition: transform .3s var(--spring), border-radius .3s var(--spring);
+  }
+  .choice:hover { border-radius: 42px; }
+  .choice:active { transform: scale(.88); }
+  .choice[disabled] { opacity: .45; cursor: default; }
+
+  .board { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; max-width: 300px; margin: 6px auto 0; }
+  .cell {
+    aspect-ratio: 1; border: none; border-radius: 26px; cursor: pointer;
+    font-size: 44px; font-weight: 700;
+    background: var(--surface-highest); color: var(--on-surface);
+    transition: transform .25s var(--spring), border-radius .3s var(--spring), background .2s;
+  }
+  .cell:hover { border-radius: 36px; }
+  .cell:active { transform: scale(.9); }
+  .cell.x { color: var(--primary); }
+  .cell.o { color: var(--tertiary); }
+
+  .hidden { display: none !important; }
+  .footer-actions { margin-top: 18px; display: flex; justify-content: center; }
+
+  /* Статистика */
+  .stats {
+    margin-top: 24px; padding: 20px; border-radius: 32px;
+    background: var(--surface-high);
+  }
+  .stats h2 { margin: 0 0 12px; font-size: 20px; font-weight: 700; }
+  .stats table { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 15px; }
+  .stats th { text-align: left; font-weight: 500; color: var(--on-surface-variant); padding: 8px 6px; font-size: 13px; }
+  .stats td { padding: 10px 6px; border-top: 1px solid var(--surface-highest); }
+  .stats td.num { text-align: center; font-variant-numeric: tabular-nums; }
+  .stats .empty { color: var(--on-surface-variant); font-size: 15px; padding: 8px 0; }
+  .chip {
+    display: inline-block; padding: 4px 10px; border-radius: 999px;
+    background: var(--tertiary-container); color: var(--on-tertiary-container);
+    font-size: 12px; font-weight: 500;
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <header class="top">
+    <div class="kicker" id="greet">Подключение...</div>
+    <h1>Мини-игры</h1>
+  </header>
+
+  <div id="status" role="status">Подключение...</div>
+
+  <!-- Меню -->
+  <section id="menu" class="hidden">
+    <div class="modes">
+      <button class="mode" onclick="createRoom('rps')">
+        <span class="icon">
+          <svg width="30" height="30" viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="12" r="9"/></svg>
+        </span>
+        <span>
+          <div class="title">Камень · Ножницы · Бумага</div>
+          <div class="sub">Быстрая партия с другом</div>
+        </span>
+      </button>
+      <button class="mode" onclick="createRoom('ttt')">
+        <span class="icon">
+          <svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>
+        </span>
+        <span>
+          <div class="title">Крестики-нолики</div>
+          <div class="sub">Три в ряд на поле 3×3</div>
+        </span>
+      </button>
+    </div>
+
+    <div class="join">
+      <input id="code" placeholder="Код комнаты" autocomplete="off">
+      <button class="btn" onclick="joinRoom()">Войти</button>
+    </div>
+  </section>
+
+  <!-- Камень-ножницы-бумага -->
+  <section id="rps" class="game hidden">
+    <div class="prompt">Выберите ход</div>
+    <div class="choices">
+      <button class="choice" id="m-rock" onclick="move('rock')" title="Камень">✊</button>
+      <button class="choice" id="m-scissors" onclick="move('scissors')" title="Ножницы">✌️</button>
+      <button class="choice" id="m-paper" onclick="move('paper')" title="Бумага">✋</button>
+    </div>
+  </section>
+
+  <!-- Крестики-нолики -->
+  <section id="ttt" class="game hidden">
+    <div class="prompt" id="tttPrompt">Ожидание хода</div>
+    <div class="board" id="board"></div>
+  </section>
+
+  <div class="footer-actions">
+    <button id="back" class="btn tonal hidden" onclick="location.reload()">В меню</button>
+  </div>
+
+  <section class="stats" id="stats">
+    <h2>Статистика</h2>
+    <div class="empty">Загрузка...</div>
+  </section>
+
+</div>
+
+<script>
+const tg = window.Telegram && window.Telegram.WebApp;
+if (tg) {
+  tg.ready(); tg.expand();
+  // Подстраиваемся под тему Telegram, если она доступна
+  const p = tg.themeParams || {};
+  if (p.bg_color) document.documentElement.style.setProperty('--surface', p.bg_color);
+  if (p.text_color) document.documentElement.style.setProperty('--on-surface', p.text_color);
+}
+const $ = id => document.getElementById(id);
+
+function setStatus(text) {
+  const el = $('status');
+  el.textContent = text;
+  el.classList.remove('pulse'); void el.offsetWidth; el.classList.add('pulse');
+}
+function show(id) {
+  ['menu', 'rps', 'ttt'].forEach(x => $(x).classList.add('hidden'));
+  if (id) $(id).classList.remove('hidden');
+}
+
+const proto = location.protocol === 'https:' ? 'wss' : 'ws';
+const ws = new WebSocket(`${proto}://${location.host}/ws`);
+let myTurn = false, myId = null, mySeat = null;
+
+ws.onopen = () => ws.send(JSON.stringify({ type: 'auth', initData: tg ? tg.initData : '' }));
+ws.onmessage = e => handle(JSON.parse(e.data));
+ws.onclose = () => setStatus('Соединение потеряно, обновите страницу');
+
+function send(obj) { ws.send(JSON.stringify(obj)); }
+function createRoom(game) { send({ type: 'create_room', game }); }
+function joinRoom() { send({ type: 'join_room', code: $('code').value.trim() }); }
+function move(m) { send({ type: 'rps_move', move: m }); }
+function tttMove(cell) { if (myTurn) send({ type: 'ttt_move', cell }); }
+
+const RPS_NAME = { rock: 'Камень', scissors: 'Ножницы', paper: 'Бумага' };
+const OUT = { win: 'Победа', loss: 'Поражение', draw: 'Ничья' };
+
+function renderBoard(board) {
+  const el = $('board');
+  el.innerHTML = '';
+  board.forEach((v, i) => {
+    const b = document.createElement('button');
+    b.className = 'cell' + (v === 'X' ? ' x' : v === 'O' ? ' o' : '');
+    b.textContent = v || '';
+    b.onclick = () => tttMove(i);
+    el.appendChild(b);
+  });
+}
+
+async function loadStats() {
+  const rows = await (await fetch('/api/stats')).json();
+  const box = $('stats');
+  if (!rows.length) {
+    box.innerHTML = '<h2>Статистика</h2><div class="empty">Пока нет партий. Сыграйте первую!</div>';
+    return;
+  }
+  box.innerHTML = '<h2>Статистика</h2><table><tr><th>Игрок</th><th>Игра</th><th class="num">П</th><th class="num">Пр</th><th class="num">Н</th></tr>' +
+    rows.map(r => `<tr><td>${escapeHtml(r.name)}</td><td><span class="chip">${r.game === 'rps' ? 'КНБ' : 'Крестики'}</span></td><td class="num">${r.wins}</td><td class="num">${r.losses}</td><td class="num">${r.draws}</td></tr>`).join('') +
+    '</table>';
+}
+function escapeHtml(s) {
+  return String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+
+function handle(m) {
+  if (m.type === 'error') return setStatus(m.message);
+
+  if (m.type === 'authed') {
+    myId = m.user.id;
+    $('greet').textContent = 'Привет, ' + m.user.name;
+    setStatus('Выберите игру');
+    show('menu'); loadStats();
+    return;
+  }
+
+  if (m.type === 'room') {
+    mySeat = m.seat;
+    if (m.waiting) return setStatus('Код комнаты: ' + m.code + '. Отправьте другу и ждите');
+    if (m.game === 'rps') {
+      show('rps'); setStatus('Игра началась. Выберите ход');
+      $('back').classList.add('hidden');
+    } else {
+      show('ttt'); renderBoard(Array(9).fill(null));
+      myTurn = mySeat === 0;
+      $('tttPrompt').textContent = myTurn ? 'Ваш ход: вы играете X' : 'Ход соперника';
+      setStatus('Игра началась');
+      $('back').classList.add('hidden');
+    }
+    return;
+  }
+
+  if (m.type === 'waiting_move') return setStatus('Ход принят, ждём соперника');
+
+  if (m.type === 'rps_result') {
+    const ids = Object.keys(m.moves);
+    const mine = ids.find(id => String(id) === String(myId));
+    const theirs = ids.find(id => String(id) !== String(myId));
+    setStatus(`Вы: ${RPS_NAME[m.moves[mine]]}, соперник: ${RPS_NAME[m.moves[theirs]]}. ${OUT[m.outcomes[mine]]}`);
+    $('back').classList.remove('hidden');
+    loadStats();
+    return;
+  }
+
+  if (m.type === 'ttt_state') {
+    renderBoard(m.board);
+    if (m.winner) {
+      const mine = m.outcomes && m.outcomes[myId];
+      const text = mine ? OUT[mine] : (m.winner === 'draw' ? 'Ничья' : '');
+      $('tttPrompt').textContent = text;
+      setStatus(text);
+      myTurn = false;
+      $('back').classList.remove('hidden');
+      loadStats();
+      return;
+    }
+    myTurn = m.turn === mySeat;
+    $('tttPrompt').textContent = myTurn ? 'Ваш ход' : 'Ход соперника';
+    return;
+  }
+
+  if (m.type === 'opponent_left') {
+    setStatus('Соперник вышел из игры');
+    $('back').classList.remove('hidden');
+  }
+}
+</script>
+</body>
+</html>

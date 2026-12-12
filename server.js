@@ -1,0 +1,781 @@
+const http = require('http');
+const fs = require('fs');
+const path = require('path');
+const crypto = require('crypto');
+const Database = require('better-sqlite3');
+const { WebSocketServer } = require('ws');
+
+const PORT = process.env.PORT || 3000;
+const BOT_TOKEN = process.env.BOT_TOKEN; // задаётся в Render, не в коде
+const DB_PATH = process.env.DB_PATH || path.join(__dirname, 'data.db');
+const APP_URL = process.env.APP_URL || process.env.RENDER_EXTERNAL_URL || 'https://sdam1igam1i.onrender.com';
+// Секретный путь webhook: без токена его нельзя угадать
+const WEBHOOK_PATH = '/tg/' + crypto.createHash('sha256').update(BOT_TOKEN || 'dev').digest('hex').slice(0, 24);
+
+const START_TEXT = `Привет! 👋 Добро пожаловать в Мини-игры.
+
+🪨 Камень-ножницы-бумага
+❌ Крестики-нолики
+♞ Шахматы
+⛂ Шашки
+
+Нажмите «Играть», создайте партию с ботом или комнату для друга.
+
+👨‍💻 Автор: @SDam1iG
+📅 Версия: 1.1
+💬 Есть идея или нашли ошибку? Напишите автору.`;
+
+const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD; // задаётся в Render
+const adminTokens = new Map(); // token -> время окончания
+
+if (!BOT_TOKEN) console.warn('BOT_TOKEN не задан: проверка Telegram отключена (только для разработки)');
+
+// ---- Telegram ----
+async function tgApi(method, body) {
+  if (!BOT_TOKEN) return null;
+  const r = await fetch(`https://api.telegram.org/bot${BOT_TOKEN}/${method}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body)
+  });
+  return r.json().catch(() => null);
+}
+
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+async function handleUpdate(update) {
+  const msg = update.message;
+  if (!msg || msg.chat.type !== 'private' || !msg.from) return;
+  // запоминаем чат, чтобы потом отправлять рассылку
+  db.prepare(`INSERT INTO chats (user_id, chat_id, first_seen) VALUES (?, ?, ?)
+    ON CONFLICT(user_id) DO UPDATE SET chat_id = excluded.chat_id, blocked = 0`)
+    .run(msg.from.id, msg.chat.id, Math.floor(Date.now() / 1000));
+  if (!msg.text) return;
+  if (!/^\/start(@\w+)?(\s|$)/.test(msg.text)) return;
+  await tgApi('sendMessage', {
+    chat_id: msg.chat.id,
+    text: START_TEXT,
+    reply_markup: { inline_keyboard: [[{ text: '🎮 Играть', web_app: { url: APP_URL } }]] }
+  });
+}
+
+// Проверка initData по официальной схеме Telegram Mini Apps
+function verifyInitData(initData) {
+  if (!BOT_TOKEN) return null; // режим разработки
+  const params = new URLSearchParams(initData || '');
+  const hash = params.get('hash');
+  if (!hash) return null;
+  params.delete('hash');
+  const dataCheck = [...params.entries()].map(([k, v]) => `${k}=${v}`).sort().join('\n');
+  const secret = crypto.createHmac('sha256', 'WebAppData').update(BOT_TOKEN).digest();
+  const calc = crypto.createHmac('sha256', secret).update(dataCheck).digest('hex');
+  if (calc !== hash) return null;
+  if (Date.now() / 1000 - Number(params.get('auth_date')) > 86400) return null;
+  const user = JSON.parse(params.get('user') || 'null');
+  return user && user.id ? { id: user.id, name: user.first_name || user.username || String(user.id) } : null;
+}
+
+// ---- База данных ----
+const db = new Database(DB_PATH);
+db.exec(`
+  CREATE TABLE IF NOT EXISTS users (
+    id INTEGER PRIMARY KEY,
+    name TEXT NOT NULL
+  );
+  CREATE TABLE IF NOT EXISTS results (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    game TEXT NOT NULL,
+    player_id INTEGER NOT NULL,
+    outcome TEXT NOT NULL,
+    played_at INTEGER NOT NULL
+  );
+`);
+db.exec(`
+  CREATE TABLE IF NOT EXISTS chats (
+    user_id INTEGER PRIMARY KEY,
+    chat_id INTEGER NOT NULL,
+    first_seen INTEGER NOT NULL,
+    blocked INTEGER NOT NULL DEFAULT 0
+  );
+  CREATE TABLE IF NOT EXISTS broadcasts (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    created_at INTEGER NOT NULL,
+    text TEXT NOT NULL,
+    with_button INTEGER NOT NULL,
+    status TEXT NOT NULL,
+    total INTEGER NOT NULL DEFAULT 0,
+    sent INTEGER NOT NULL DEFAULT 0,
+    failed INTEGER NOT NULL DEFAULT 0
+  );
+`);
+try { db.exec('ALTER TABLE users ADD COLUMN last_seen INTEGER'); } catch (e) { /* колонка уже есть */ }
+const upsertUser = db.prepare('INSERT INTO users (id, name) VALUES (?, ?) ON CONFLICT(id) DO UPDATE SET name = excluded.name');
+const insertResult = db.prepare('INSERT INTO results (game, player_id, outcome, played_at) VALUES (?, ?, ?, ?)');
+
+// ---- HTTP ----
+const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'application/javascript', '.css': 'text/css' };
+const server = http.createServer((req, res) => {
+  const url = new URL(req.url, 'http://x');
+
+  if (url.pathname === '/api/stats') {
+    const rows = db.prepare(`
+      SELECT u.name AS name, r.game AS game,
+        SUM(r.outcome = 'win') AS wins, SUM(r.outcome = 'loss') AS losses, SUM(r.outcome = 'draw') AS draws
+      FROM results r JOIN users u ON u.id = r.player_id
+      GROUP BY r.player_id, r.game ORDER BY wins DESC LIMIT 100`).all();
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    return res.end(JSON.stringify(rows));
+  }
+
+  if (url.pathname.startsWith('/admin/api/')) {
+    return handleAdminApi(req, res, url).catch(e => {
+      console.error('admin api', e);
+      if (!res.headersSent) { res.writeHead(500, { 'Content-Type': 'application/json' }); res.end('{"error":"server"}'); }
+    });
+  }
+
+  if (req.method === 'POST' && url.pathname === WEBHOOK_PATH) {
+    let body = '';
+    req.on('data', chunk => { body += chunk; if (body.length > 1e6) req.destroy(); });
+    req.on('end', () => {
+      res.writeHead(200); res.end('ok');
+      try { handleUpdate(JSON.parse(body)).catch(e => console.error('handleUpdate', e)); } catch (e) { console.error('bad update', e); }
+    });
+    return;
+  }
+
+  let file = url.pathname === '/' ? '/index.html' : url.pathname;
+  if (file === '/admin' || file === '/admin/') file = '/admin/index.html';
+  const full = path.join(__dirname, 'public', path.normalize(file));
+  if (!full.startsWith(path.join(__dirname, 'public'))) { res.writeHead(403); return res.end(); }
+  fs.readFile(full, (err, data) => {
+    if (err) { res.writeHead(404); return res.end('Not found'); }
+    res.writeHead(200, { 'Content-Type': MIME[path.extname(full)] || 'application/octet-stream' });
+    res.end(data);
+  });
+});
+
+// =====================================================
+// Игровые движки. Каждый движок: init, current, legal, apply, result, bot, view
+// seat 0 — первый игрок, seat 1 — второй (или бот)
+// =====================================================
+
+const inside = (r, c) => r >= 0 && r < 8 && c >= 0 && c < 8;
+
+// ---- Камень-ножницы-бумага ----
+const RPS_WIN = { rock: 'scissors', scissors: 'paper', paper: 'rock' };
+const RPS = {
+  init: () => ({ moves: [null, null] }),
+  current: s => [0, 1].filter(i => !s.moves[i]),
+  legal: (s, seat) => (s.moves[seat] ? [] : ['rock', 'paper', 'scissors']),
+  apply: (s, seat, mv) => (s.moves[seat] || !['rock', 'paper', 'scissors'].includes(mv)
+    ? null : { moves: s.moves.map((m, i) => (i === seat ? mv : m)) }),
+  result(s) {
+    const [a, b] = s.moves;
+    if (!a || !b) return null;
+    if (a === b) return { winner: 'draw' };
+    return { winner: RPS_WIN[a] === b ? 0 : 1 };
+  },
+  bot: () => ['rock', 'paper', 'scissors'][Math.floor(Math.random() * 3)],
+  view: (s, over) => (over ? { moves: s.moves } : { ready: s.moves.map(Boolean) })
+};
+
+// ---- Крестики-нолики ----
+const TTT_LINES = [[0,1,2],[3,4,5],[6,7,8],[0,3,6],[1,4,7],[2,5,8],[0,4,8],[2,4,6]];
+function tttWinner(b) {
+  for (const [a, c, d] of TTT_LINES) if (b[a] && b[a] === b[c] && b[a] === b[d]) return b[a];
+  return b.every(Boolean) ? 'draw' : null;
+}
+const TTT = {
+  init: () => ({ board: Array(9).fill(null), turn: 0 }),
+  current: s => (tttWinner(s.board) ? [] : [s.turn]),
+  legal: (s, seat) => {
+    if (s.turn !== seat || tttWinner(s.board)) return [];
+    return s.board.map((v, i) => (v ? null : i)).filter(i => i !== null);
+  },
+  apply(s, seat, cell) {
+    if (!TTT.legal(s, seat).includes(cell)) return null;
+    const board = s.board.slice();
+    board[cell] = seat === 0 ? 'X' : 'O';
+    return { board, turn: 1 - s.turn };
+  },
+  result(s) {
+    const w = tttWinner(s.board);
+    if (!w) return null;
+    return { winner: w === 'draw' ? 'draw' : (w === 'X' ? 0 : 1) };
+  },
+  bot(s, seat) {
+    const mine = seat === 0 ? 'X' : 'O';
+    const theirs = seat === 0 ? 'O' : 'X';
+    const empty = s.board.map((v, i) => (v ? null : i)).filter(i => i !== null);
+    for (const mark of [mine, theirs]) {
+      for (const i of empty) {
+        const b = s.board.slice(); b[i] = mark;
+        if (tttWinner(b) === mark) return i;
+      }
+    }
+    if (!s.board[4]) return 4;
+    const corners = [0, 2, 6, 8].filter(i => !s.board[i]);
+    if (corners.length) return corners[Math.floor(Math.random() * corners.length)];
+    return empty[Math.floor(Math.random() * empty.length)];
+  },
+  view: s => ({ board: s.board, turn: s.turn })
+};
+
+// ---- Шахматы (с рокировкой и взятием на проходе, превращение в ферзя) ----
+const CH_VAL = { p: 1, n: 3, b: 3, r: 5, q: 9, k: 0 };
+const KN = [[-2,-1],[-2,1],[-1,-2],[-1,2],[1,-2],[1,2],[2,-1],[2,1]];
+const KG = [[-1,-1],[-1,0],[-1,1],[0,-1],[0,1],[1,-1],[1,0],[1,1]];
+const DIAG = [[-1,-1],[-1,1],[1,-1],[1,1]];
+const ORTH = [[-1,0],[1,0],[0,-1],[0,1]];
+const ROOK_CORNER = { 0: 'bQ', 7: 'bK', 56: 'wQ', 63: 'wK' };
+
+const chAt = (b, r, c) => (inside(r, c) ? b[r * 8 + c] : null);
+
+function rayAttacked(b, r, c, dr, dc, by, types) {
+  let rr = r + dr, cc = c + dc;
+  while (inside(rr, cc)) {
+    const p = b[rr * 8 + cc];
+    if (p) return p.c === by && types.includes(p.t);
+    rr += dr; cc += dc;
+  }
+  return false;
+}
+
+function attacked(b, sq, by) {
+  const r = Math.floor(sq / 8), c = sq % 8;
+  const pr = by === 'w' ? r + 1 : r - 1;
+  for (const dc of [-1, 1]) { const p = chAt(b, pr, c + dc); if (p && p.c === by && p.t === 'p') return true; }
+  for (const [dr, dc] of KN) { const p = chAt(b, r + dr, c + dc); if (p && p.c === by && p.t === 'n') return true; }
+  for (const [dr, dc] of KG) { const p = chAt(b, r + dr, c + dc); if (p && p.c === by && p.t === 'k') return true; }
+  for (const [dr, dc] of DIAG) if (rayAttacked(b, r, c, dr, dc, by, ['b', 'q'])) return true;
+  for (const [dr, dc] of ORTH) if (rayAttacked(b, r, c, dr, dc, by, ['r', 'q'])) return true;
+  return false;
+}
+
+function kingSquare(b, col) {
+  for (let i = 0; i < 64; i++) if (b[i] && b[i].c === col && b[i].t === 'k') return i;
+  return -1;
+}
+function inCheck(b, col) {
+  const k = kingSquare(b, col);
+  return k >= 0 && attacked(b, k, col === 'w' ? 'b' : 'w');
+}
+
+function chPseudo(s, from) {
+  const b = s.board, p = b[from], col = p.c, opp = col === 'w' ? 'b' : 'w';
+  const r = Math.floor(from / 8), c = from % 8;
+  const moves = [];
+  const to = (tr, tc, extra) => {
+    const t = chAt(b, tr, tc);
+    if (inside(tr, tc) && (!t || t.c !== col)) moves.push({ from, to: tr * 8 + tc, ...extra });
+  };
+  const slide = (dr, dc) => {
+    let rr = r + dr, cc = c + dc;
+    while (inside(rr, cc)) {
+      const t = b[rr * 8 + cc];
+      if (t) { if (t.c === opp) moves.push({ from, to: rr * 8 + cc }); break; }
+      moves.push({ from, to: rr * 8 + cc });
+      rr += dr; cc += dc;
+    }
+  };
+
+  if (p.t === 'p') {
+    const dir = col === 'w' ? -1 : 1, startR = col === 'w' ? 6 : 1, promoR = col === 'w' ? 0 : 7;
+    const push = (sq, extra) => {
+      if (Math.floor(sq / 8) === promoR) for (const pp of ['q', 'r', 'b', 'n']) moves.push({ from, to: sq, promo: pp, ...extra });
+      else moves.push({ from, to: sq, ...extra });
+    };
+    const fr = r + dir;
+    if (inside(fr, c) && !b[fr * 8 + c]) {
+      push(fr * 8 + c, {});
+      const fr2 = r + 2 * dir;
+      if (r === startR && !b[fr2 * 8 + c]) moves.push({ from, to: fr2 * 8 + c, dbl: true });
+    }
+    for (const dc of [-1, 1]) {
+      const tr = r + dir, tc = c + dc;
+      if (!inside(tr, tc)) continue;
+      const t = b[tr * 8 + tc];
+      if (t && t.c === opp) push(tr * 8 + tc, {});
+      else if (s.ep === tr * 8 + tc) moves.push({ from, to: tr * 8 + tc, enpassant: true });
+    }
+    return moves;
+  }
+  if (p.t === 'n') for (const [dr, dc] of KN) to(r + dr, c + dc, {});
+  if (p.t === 'k') {
+    for (const [dr, dc] of KG) to(r + dr, c + dc, {});
+    const base = col === 'w' ? 56 : 0;
+    if (from === base + 4 && !attacked(b, from, opp)) {
+      const rk = b[base + 7], rq = b[base];
+      if (s.castle[col + 'K'] && rk && rk.t === 'r' && rk.c === col && !b[base + 5] && !b[base + 6]
+        && !attacked(b, base + 5, opp) && !attacked(b, base + 6, opp))
+        moves.push({ from, to: base + 6, castle: 'K' });
+      if (s.castle[col + 'Q'] && rq && rq.t === 'r' && rq.c === col && !b[base + 1] && !b[base + 2] && !b[base + 3]
+        && !attacked(b, base + 3, opp) && !attacked(b, base + 2, opp))
+        moves.push({ from, to: base + 2, castle: 'Q' });
+    }
+  }
+  if (p.t === 'b' || p.t === 'q') for (const [dr, dc] of DIAG) slide(dr, dc);
+  if (p.t === 'r' || p.t === 'q') for (const [dr, dc] of ORTH) slide(dr, dc);
+  return moves;
+}
+
+function chMake(s, mv) {
+  const b = s.board.slice();
+  const p = b[mv.from], col = p.c;
+  b[mv.to] = p; b[mv.from] = null;
+  if (mv.enpassant) b[mv.to + (col === 'w' ? 8 : -8)] = null;
+  if (mv.castle) {
+    const base = col === 'w' ? 56 : 0;
+    if (mv.castle === 'K') { b[base + 5] = b[base + 7]; b[base + 7] = null; }
+    else { b[base + 3] = b[base]; b[base] = null; }
+  }
+  if (mv.promo) b[mv.to] = { c: col, t: mv.promo };
+  const castle = { ...s.castle };
+  if (p.t === 'k') { castle[col + 'K'] = false; castle[col + 'Q'] = false; }
+  for (const sq of [mv.from, mv.to]) if (ROOK_CORNER[sq]) castle[ROOK_CORNER[sq]] = false;
+  return {
+    board: b,
+    turn: col === 'w' ? 'b' : 'w',
+    castle,
+    ep: mv.dbl ? (mv.from + mv.to) / 2 : null,
+    idle: (p.t === 'p' || mv.enpassant || s.board[mv.to]) ? 0 : (s.idle || 0) + 1,
+    last: { from: mv.from, to: mv.to }
+  };
+}
+
+function chLegal(s) {
+  const out = [];
+  for (let i = 0; i < 64; i++) {
+    const p = s.board[i];
+    if (!p || p.c !== s.turn) continue;
+    for (const m of chPseudo(s, i)) if (!inCheck(chMake(s, m).board, s.turn)) out.push(m);
+  }
+  return out;
+}
+
+const CH = {
+  init: () => {
+    const b = Array(64).fill(null);
+    const back = ['r', 'n', 'b', 'q', 'k', 'b', 'n', 'r'];
+    for (let c = 0; c < 8; c++) {
+      b[c] = { c: 'b', t: back[c] }; b[8 + c] = { c: 'b', t: 'p' };
+      b[48 + c] = { c: 'w', t: 'p' }; b[56 + c] = { c: 'w', t: back[c] };
+    }
+    return { board: b, turn: 'w', castle: { wK: true, wQ: true, bK: true, bQ: true }, ep: null, idle: 0, last: null };
+  },
+  current: s => [s.turn === 'w' ? 0 : 1],
+  legal: (s, seat) => (seat === (s.turn === 'w' ? 0 : 1) ? chLegal(s) : []),
+  apply(s, seat, mv) {
+    const found = CH.legal(s, seat).find(x => JSON.stringify(x) === JSON.stringify(mv));
+    return found ? chMake(s, found) : null;
+  },
+  result(s) {
+    if (chLegal(s).length) return s.idle >= 100 ? { winner: 'draw' } : null; // правило 50 ходов
+    if (inCheck(s.board, s.turn)) return { winner: s.turn === 'w' ? 1 : 0 };
+    return { winner: 'draw' };
+  },
+  bot(s) {
+    const L = chLegal(s);
+    let best = null, bestScore = -Infinity;
+    for (const m of L) {
+      const target = s.board[m.to] || (m.enpassant ? { t: 'p' } : null);
+      const score = (target ? CH_VAL[target.t] : 0) + (m.promo ? 8 : 0) + (m.castle ? 0.5 : 0) + Math.random() * 0.5;
+      if (score > bestScore) { bestScore = score; best = m; }
+    }
+    return best;
+  },
+  view(s) {
+    const check = inCheck(s.board, s.turn) ? kingSquare(s.board, s.turn) : null;
+    return { board: s.board, turn: s.turn, check, last: s.last };
+  }
+};
+
+// ---- Шашки (русские правила упрощённо: простые шашки ходят по диагонали вперёд, дамки во все стороны,
+// бой обязателен, серия взятий, ничья после 40 ходов без взятий) ----
+const CK_MEN = { w: [[-1,-1],[-1,1]], b: [[1,-1],[1,1]] };
+const CK_KING = [[-1,-1],[-1,1],[1,-1],[1,1]];
+const ckDirs = p => (p.k ? CK_KING : CK_MEN[p.c]);
+
+function ckJumps(b, from, p, path, out) {
+  let extended = false;
+  const r = Math.floor(from / 8), c = from % 8;
+  for (const [dr, dc] of ckDirs(p)) {
+    const r1 = r + dr, c1 = c + dc, r2 = r + 2 * dr, c2 = c + 2 * dc;
+    if (!inside(r2, c2)) continue;
+    const mid = b[r1 * 8 + c1], land = b[r2 * 8 + c2];
+    if (mid && mid.c !== p.c && !land) {
+      extended = true;
+      const nb = b.slice();
+      nb[r1 * 8 + c1] = null;
+      const nxt = r2 * 8 + c2;
+      const becomesKing = !p.k && (p.c === 'w' ? r2 === 0 : r2 === 7);
+      ckJumps(nb, nxt, becomesKing ? { ...p, k: true } : p, [...path, nxt], out);
+    }
+  }
+  if (!extended && path.length > 1) out.push(path);
+}
+
+function ckLegal(s, color) {
+  const caps = [], steps = [];
+  for (let i = 0; i < 64; i++) {
+    const p = s.board[i];
+    if (!p || p.c !== color) continue;
+    const bb = s.board.slice();
+    bb[i] = null;
+    ckJumps(bb, i, p, [i], caps);
+    const r = Math.floor(i / 8), c = i % 8;
+    for (const [dr, dc] of ckDirs(p)) {
+      const tr = r + dr, tc = c + dc;
+      if (inside(tr, tc) && !s.board[tr * 8 + tc]) steps.push({ path: [i, tr * 8 + tc] });
+    }
+  }
+  return caps.length ? caps.map(path => ({ path })) : steps;
+}
+
+function ckMake(s, m) {
+  const b = s.board.slice();
+  let p = b[m.path[0]];
+  b[m.path[0]] = null;
+  let captured = false;
+  for (let i = 0; i < m.path.length - 1; i++) {
+    const a = m.path[i], z = m.path[i + 1];
+    if (Math.abs(Math.floor(z / 8) - Math.floor(a / 8)) === 2) { b[(a + z) / 2] = null; captured = true; }
+  }
+  const to = m.path[m.path.length - 1];
+  const tr = Math.floor(to / 8);
+  if (!p.k && ((p.c === 'w' && tr === 0) || (p.c === 'b' && tr === 7))) p = { ...p, k: true };
+  b[to] = p;
+  return { board: b, turn: s.turn === 'w' ? 'b' : 'w', idle: captured ? 0 : s.idle + 1, last: { path: m.path } };
+}
+
+const CK = {
+  init: () => {
+    const b = Array(64).fill(null);
+    for (let r = 0; r < 8; r++) for (let c = 0; c < 8; c++) {
+      if ((r + c) % 2 !== 1) continue;
+      if (r < 3) b[r * 8 + c] = { c: 'b', k: false };
+      else if (r > 4) b[r * 8 + c] = { c: 'w', k: false };
+    }
+    return { board: b, turn: 'w', idle: 0, last: null };
+  },
+  current: s => [s.turn === 'w' ? 0 : 1],
+  legal: (s, seat) => (seat === (s.turn === 'w' ? 0 : 1) ? ckLegal(s, s.turn) : []),
+  apply(s, seat, mv) {
+    const found = CK.legal(s, seat).find(x => JSON.stringify(x) === JSON.stringify(mv));
+    return found ? ckMake(s, found) : null;
+  },
+  result(s) {
+    if (ckLegal(s, s.turn).length) return s.idle >= 40 ? { winner: 'draw' } : null;
+    return { winner: s.turn === 'w' ? 1 : 0 };
+  },
+  bot(s) {
+    const L = ckLegal(s, s.turn);
+    const caps = L.filter(m => m.path.length > 2);
+    const pool = caps.length ? caps : L;
+    return pool[Math.floor(Math.random() * pool.length)];
+  },
+  view: s => ({ board: s.board, turn: s.turn, last: s.last })
+};
+
+const ENGINES = { rps: RPS, ttt: TTT, chess: CH, checkers: CK };
+const GAME_NAMES = Object.keys(ENGINES);
+
+// =====================================================
+// Комнаты, рассылка состояний, бот, статистика
+// =====================================================
+const BOT_USER = { id: -1, name: 'Бот' };
+const rooms = new Map();    // code -> room
+const sessions = new Map(); // ws -> { user, roomCode }
+
+function send(ws, msg) { if (ws && ws.readyState === 1) ws.send(JSON.stringify(msg)); }
+
+function recordOutcome(room, res) {
+  const now = Math.floor(Date.now() / 1000);
+  db.transaction(() => {
+    for (const p of room.players) {
+      if (p.bot) continue;
+      const outcome = res.winner === 'draw' ? 'draw' : (res.winner === p.seat ? 'win' : 'loss');
+      upsertUser.run(p.user.id, p.user.name);
+      insertResult.run(room.game, p.user.id, outcome, now);
+    }
+  })();
+}
+
+function sendRoomInfo(room) {
+  const names = room.players.map(p => p.user.name);
+  for (const p of room.players) {
+    if (p.bot) continue;
+    send(p.ws, { type: 'room', code: room.code, game: room.game, seat: p.seat, waiting: room.players.length < 2, names });
+  }
+}
+
+function sendState(room) {
+  const eng = ENGINES[room.game];
+  const names = room.players.map(p => p.user.name);
+  const res = room.over ? eng.result(room.state) : null;
+  const humans = room.players.filter(p => !p.bot).length;
+  for (const p of room.players) {
+    if (p.bot) continue;
+    const outcome = res ? (res.winner === 'draw' ? 'draw' : (res.winner === p.seat ? 'win' : 'loss')) : null;
+    send(p.ws, {
+      type: 'state',
+      game: room.game,
+      seat: p.seat,
+      names,
+      view: eng.view(room.state, room.over),
+      legal: room.over ? [] : eng.legal(room.state, p.seat),
+      myTurn: !room.over && eng.current(room.state).includes(p.seat),
+      over: room.over,
+      outcome,
+      rematchVotes: room.rematch.size,
+      needed: humans
+    });
+  }
+}
+
+function afterChange(room) {
+  const res = ENGINES[room.game].result(room.state);
+  if (res) { room.over = true; recordOutcome(room, res); }
+  sendState(room);
+  if (!res) scheduleBot(room);
+}
+
+function scheduleBot(room) {
+  if (!room.bot || room.over) return;
+  const eng = ENGINES[room.game];
+  if (!eng.current(room.state).includes(1)) return;
+  setTimeout(() => {
+    if (rooms.get(room.code) !== room || room.over) return;
+    if (!eng.current(room.state).includes(1)) return;
+    const mv = eng.bot(room.state, 1);
+    const ns = mv === undefined ? null : eng.apply(room.state, 1, mv);
+    if (!ns) return;
+    room.state = ns;
+    afterChange(room);
+  }, 600);
+}
+
+function startGame(room) {
+  sendRoomInfo(room);
+  sendState(room);
+  scheduleBot(room);
+}
+
+function leaveRoom(ws) {
+  const sess = sessions.get(ws);
+  if (!sess || !sess.roomCode) return;
+  const room = rooms.get(sess.roomCode);
+  sess.roomCode = null;
+  if (!room) return;
+  rooms.delete(room.code);
+  for (const p of room.players) if (!p.bot && p.ws !== ws) send(p.ws, { type: 'opponent_left' });
+}
+
+function handleRematch(room, seat) {
+  if (!room.over) return;
+  room.rematch.add(seat);
+  if (room.bot) room.rematch.add(1);
+  const humanSeats = room.players.filter(p => !p.bot).map(p => p.seat);
+  if (humanSeats.every(s => room.rematch.has(s))) {
+    room.state = ENGINES[room.game].init();
+    room.over = false;
+    room.rematch.clear();
+    startGame(room);
+  } else {
+    sendState(room);
+  }
+}
+
+function handleMessage(ws, raw) {
+  let msg;
+  try { msg = JSON.parse(raw); } catch { return; }
+
+  if (msg.type === 'auth') {
+    const user = verifyInitData(msg.initData);
+    if (!user) return send(ws, { type: 'error', message: 'Не удалось подтвердить вход через Telegram' });
+    sessions.set(ws, { user, roomCode: null });
+    db.prepare(`INSERT INTO users (id, name, last_seen) VALUES (?, ?, ?)
+      ON CONFLICT(id) DO UPDATE SET name = excluded.name, last_seen = excluded.last_seen`)
+      .run(user.id, user.name, Math.floor(Date.now() / 1000));
+    return send(ws, { type: 'authed', user });
+  }
+
+  const sess = sessions.get(ws);
+  if (!sess) return send(ws, { type: 'error', message: 'Сначала войдите' });
+
+  if (msg.type === 'create_room' || msg.type === 'play_bot') {
+    if (!ENGINES[msg.game]) return;
+    leaveRoom(ws);
+    const code = crypto.randomBytes(3).toString('hex');
+    const withBot = msg.type === 'play_bot';
+    const room = {
+      code, game: msg.game, bot: withBot,
+      players: [{ ws, user: sess.user, seat: 0, bot: false }],
+      state: ENGINES[msg.game].init(), over: false, rematch: new Set()
+    };
+    if (withBot) room.players.push({ ws: null, user: BOT_USER, seat: 1, bot: true });
+    rooms.set(code, room);
+    sess.roomCode = code;
+    if (room.players.length === 2) startGame(room);
+    else sendRoomInfo(room);
+    return;
+  }
+
+  if (msg.type === 'join_room') {
+    const room = rooms.get(String(msg.code || '').toLowerCase());
+    if (!room || room.bot || room.players.length >= 2) return send(ws, { type: 'error', message: 'Комната не найдена или заполнена' });
+    leaveRoom(ws);
+    room.players.push({ ws, user: sess.user, seat: 1, bot: false });
+    sess.roomCode = room.code;
+    return startGame(room);
+  }
+
+  if (msg.type === 'leave') return leaveRoom(ws);
+
+  const room = rooms.get(sess.roomCode);
+  if (!room) return send(ws, { type: 'error', message: 'Вы не в комнате' });
+  const me = room.players.find(p => p.ws === ws);
+  if (!me) return;
+
+  if (msg.type === 'rematch') return handleRematch(room, me.seat);
+
+  if (msg.type === 'move') {
+    if (room.players.length < 2 || room.over) return;
+    const ns = ENGINES[room.game].apply(room.state, me.seat, msg.move);
+    if (!ns) return send(ws, { type: 'error', message: 'Этот ход сейчас недоступен' });
+    room.state = ns;
+    afterChange(room);
+  }
+}
+
+// =====================================================
+// Админ-панель: вход по паролю, статистика, рассылка
+// =====================================================
+const readJson = req => new Promise(resolve => {
+  let body = '';
+  req.on('data', c => { body += c; if (body.length > 1e6) req.destroy(); });
+  req.on('end', () => { try { resolve(JSON.parse(body || '{}')); } catch { resolve(null); } });
+  req.on('error', () => resolve(null));
+});
+
+const sha = s => crypto.createHash('sha256').update(String(s)).digest();
+const passwordOk = p => typeof p === 'string' && crypto.timingSafeEqual(sha(p), sha(ADMIN_PASSWORD));
+
+async function runBroadcast(id, text, withButton) {
+  const targets = db.prepare('SELECT chat_id FROM chats WHERE blocked = 0').all();
+  db.prepare('UPDATE broadcasts SET status = ?, total = ? WHERE id = ?').run('running', targets.length, id);
+  let sent = 0, failed = 0;
+  for (const t of targets) {
+    const body = { chat_id: t.chat_id, text };
+    if (withButton) body.reply_markup = { inline_keyboard: [[{ text: '🎮 Играть', web_app: { url: APP_URL } }]] };
+    const send1 = () => tgApi('sendMessage', body).catch(() => null); // сетевой сбой не должен остановить рассылку
+    let r = await send1();
+    if (r && !r.ok && r.parameters && r.parameters.retry_after) {
+      await sleep(r.parameters.retry_after * 1000);
+      r = await send1();
+    }
+    if (r && r.ok) sent++;
+    else {
+      failed++;
+      // бот заблокирован пользователем: больше не отправляем
+      if (r && r.error_code === 403) db.prepare('UPDATE chats SET blocked = 1 WHERE chat_id = ?').run(t.chat_id);
+    }
+    if ((sent + failed) % 10 === 0) db.prepare('UPDATE broadcasts SET sent = ?, failed = ? WHERE id = ?').run(sent, failed, id);
+    await sleep(40); // Telegram допускает около 30 сообщений в секунду
+  }
+  db.prepare('UPDATE broadcasts SET status = ?, sent = ?, failed = ? WHERE id = ?').run('done', sent, failed, id);
+}
+
+async function handleAdminApi(req, res, url) {
+  const reply = (code, obj) => { res.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8' }); res.end(JSON.stringify(obj)); };
+  if (!ADMIN_PASSWORD) return reply(503, { error: 'ADMIN_PASSWORD не задан в настройках Render' });
+  const route = url.pathname.slice('/admin/api/'.length);
+
+  if (req.method === 'POST' && route === 'login') {
+    const body = await readJson(req);
+    if (!body || !passwordOk(body.password)) return reply(401, { error: 'Неверный пароль' });
+    const token = crypto.randomBytes(24).toString('hex');
+    adminTokens.set(token, Date.now() + 12 * 3600 * 1000);
+    return reply(200, { token });
+  }
+
+  const token = (req.headers.authorization || '').replace('Bearer ', '');
+  const exp = adminTokens.get(token);
+  if (!exp || exp < Date.now()) return reply(401, { error: 'Войдите снова' });
+
+  const now = Math.floor(Date.now() / 1000);
+
+  if (req.method === 'GET' && route === 'overview') {
+    const count = sql => db.prepare(sql).get();
+    const totals = {
+      users: count('SELECT COUNT(*) AS n FROM users').n,
+      activeDay: count(`SELECT COUNT(*) AS n FROM users WHERE last_seen > ${now - 86400}`).n,
+      chats: count('SELECT COUNT(*) AS n FROM chats WHERE blocked = 0').n,
+      blocked: count('SELECT COUNT(*) AS n FROM chats WHERE blocked = 1').n,
+      results: count('SELECT COUNT(*) AS n FROM results').n,
+      wins: count("SELECT COUNT(*) AS n FROM results WHERE outcome = 'win'").n,
+      losses: count("SELECT COUNT(*) AS n FROM results WHERE outcome = 'loss'").n,
+      draws: count("SELECT COUNT(*) AS n FROM results WHERE outcome = 'draw'").n
+    };
+    const byGame = db.prepare(`
+      SELECT game, COUNT(*) AS total,
+        SUM(outcome = 'win') AS wins, SUM(outcome = 'loss') AS losses, SUM(outcome = 'draw') AS draws
+      FROM results GROUP BY game`).all();
+    return reply(200, { totals, byGame });
+  }
+
+  if (req.method === 'GET' && route === 'users') {
+    const rows = db.prepare(`
+      SELECT u.id, u.name, u.last_seen,
+        COUNT(r.id) AS games,
+        SUM(r.outcome = 'win') AS wins, SUM(r.outcome = 'loss') AS losses, SUM(r.outcome = 'draw') AS draws,
+        COALESCE(c.blocked, 0) AS blocked,
+        CASE WHEN c.user_id IS NULL THEN 0 ELSE 1 END AS hasChat
+      FROM users u
+      LEFT JOIN results r ON r.player_id = u.id
+      LEFT JOIN chats c ON c.user_id = u.id
+      GROUP BY u.id ORDER BY u.last_seen DESC LIMIT 500`).all();
+    return reply(200, rows);
+  }
+
+  if (req.method === 'GET' && route === 'recent') {
+    const rows = db.prepare(`
+      SELECT r.game, r.outcome, r.played_at, u.name FROM results r
+      JOIN users u ON u.id = r.player_id ORDER BY r.id DESC LIMIT 100`).all();
+    return reply(200, rows);
+  }
+
+  if (req.method === 'GET' && route === 'broadcasts') {
+    return reply(200, db.prepare('SELECT * FROM broadcasts ORDER BY id DESC LIMIT 50').all());
+  }
+
+  if (req.method === 'POST' && route === 'broadcast') {
+    const body = await readJson(req);
+    const text = body && typeof body.text === 'string' ? body.text.trim() : '';
+    if (!text || text.length > 4000) return reply(400, { error: 'Текст от 1 до 4000 символов' });
+    if (!BOT_TOKEN) return reply(400, { error: 'BOT_TOKEN не задан: рассылка недоступна' });
+    const withButton = body.withButton ? 1 : 0;
+    const info = db.prepare('INSERT INTO broadcasts (created_at, text, with_button, status) VALUES (?, ?, ?, ?)')
+      .run(now, text, withButton, 'queued');
+    runBroadcast(info.lastInsertRowid, text, !!withButton).catch(e => console.error('broadcast', e));
+    return reply(200, { id: Number(info.lastInsertRowid) });
+  }
+
+  return reply(404, { error: 'Нет такого раздела' });
+}
+
+const wss = new WebSocketServer({ server, path: '/ws' });
+wss.on('connection', ws => {
+  ws.on('message', raw => handleMessage(ws, raw.toString()));
+  ws.on('close', () => { leaveRoom(ws); sessions.delete(ws); });
+});
+
+server.listen(PORT, () => {
+  console.log(`Server on port ${PORT}`);
+  if (BOT_TOKEN) {
+    tgApi('setWebhook', { url: APP_URL + WEBHOOK_PATH, allowed_updates: ['message'] })
+      .then(r => console.log('setWebhook:', JSON.stringify(r)))
+      .catch(e => console.error('setWebhook error', e));
+  }
+});

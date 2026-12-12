@@ -1,0 +1,320 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Админ-панель · Мини-игры</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Roboto+Flex:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --primary: #7D6BA6; --on-primary: #FBF9FD;
+    --primary-container: #E8E1F2; --on-primary-container: #3E3556;
+    --secondary-container: #E9E4EE;
+    --tertiary-container: #F3E3DA; --on-tertiary-container: #5A3B2E;
+    --surface: #F7F4F9; --surface-high: #EFEAF4; --surface-highest: #E6E0EC;
+    --on-surface: #3A3545; --on-surface-variant: #6E6880;
+    --error: #A8524A; --error-container: #F6DAD6;
+    --shadow: 0 4px 14px rgba(70, 56, 104, .08);
+    --spring: cubic-bezier(.34, 1.56, .64, 1); --emph: cubic-bezier(.2, 0, 0, 1);
+  }
+  :root[data-theme="dark"] {
+    --primary: #B9A8DE; --on-primary: #2B2440;
+    --primary-container: #3B3354; --on-primary-container: #E4DCF2;
+    --secondary-container: #3A3644;
+    --tertiary-container: #4A3A34; --on-tertiary-container: #F0DED5;
+    --surface: #1F1C26; --surface-high: #2A2633; --surface-highest: #343040;
+    --on-surface: #D9D3E0; --on-surface-variant: #A9A2B5;
+    --error: #E0A49C; --error-container: #5A3430;
+    --shadow: 0 4px 14px rgba(0, 0, 0, .25);
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; font-family: 'Roboto Flex', system-ui, sans-serif;
+    background: var(--surface); color: var(--on-surface);
+    padding: 16px; min-height: 100vh;
+  }
+  .wrap { max-width: 900px; margin: 0 auto; }
+  .hidden { display: none !important; }
+  h1 { font-size: 30px; margin: 8px 4px 12px; font-weight: 700; }
+  h2 { font-size: 19px; margin: 0 0 12px; font-weight: 700; }
+  .card { background: var(--surface-high); border-radius: 28px; padding: 20px; box-shadow: var(--shadow); margin-bottom: 14px; }
+  .muted { color: var(--on-surface-variant); font-size: 14px; }
+  .btn {
+    font: inherit; font-size: 15px; font-weight: 700; padding: 12px 20px; border: none; border-radius: 999px;
+    background: var(--primary); color: var(--on-primary); cursor: pointer; box-shadow: var(--shadow);
+    transition: transform .25s var(--spring), border-radius .3s var(--spring);
+  }
+  .btn:active { transform: scale(.95); border-radius: 22px; }
+  .btn.tonal { background: var(--secondary-container); color: var(--on-surface); }
+  .btn:disabled { opacity: .5; cursor: default; }
+  input[type=password], input[type=text], textarea {
+    font: inherit; font-size: 16px; width: 100%; padding: 13px 16px; border-radius: 18px;
+    border: 2px solid transparent; background: var(--surface); color: var(--on-surface); outline: none;
+  }
+  input:focus, textarea:focus { border-color: var(--primary); }
+  textarea { min-height: 140px; resize: vertical; }
+
+  .tabs { display: flex; gap: 8px; overflow-x: auto; padding: 4px 2px 14px; }
+  .tab {
+    font: inherit; font-size: 14px; font-weight: 500; padding: 10px 16px; border: none; border-radius: 999px;
+    background: var(--surface-highest); color: var(--on-surface); cursor: pointer; white-space: nowrap;
+    transition: border-radius .3s var(--spring), transform .25s var(--spring);
+  }
+  .tab.active { background: var(--primary); color: var(--on-primary); }
+  .tab:active { transform: scale(.94); }
+
+  .stats { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
+  .stat { background: var(--surface); border-radius: 24px; padding: 16px; }
+  .stat .v { font-size: 28px; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .stat .l { font-size: 13px; color: var(--on-surface-variant); margin-top: 2px; }
+
+  table { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 14px; }
+  th { text-align: left; font-weight: 500; color: var(--on-surface-variant); padding: 8px 6px; font-size: 12px; }
+  td { padding: 10px 6px; border-top: 1px solid var(--surface-highest); vertical-align: top; }
+  td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+  .chip { display: inline-block; padding: 3px 10px; border-radius: 999px; background: var(--tertiary-container); color: var(--on-tertiary-container); font-size: 12px; }
+  .chip.bad { background: var(--error-container); color: var(--error); }
+  .scroll { overflow-x: auto; }
+  .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+  .msg { font-size: 14px; padding: 10px 14px; border-radius: 16px; margin-top: 10px; }
+  .msg.ok { background: var(--primary-container); color: var(--on-primary-container); }
+  .msg.err { background: var(--error-container); color: var(--error); }
+  .checkbox { display: flex; align-items: center; gap: 8px; font-size: 15px; }
+  .checkbox input { width: 20px; height: 20px; accent-color: var(--primary); }
+  .login { max-width: 380px; margin: 12vh auto 0; }
+  .login .btn { width: 100%; margin-top: 12px; }
+  .top { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+  .counter { font-size: 13px; color: var(--on-surface-variant); text-align: right; margin-top: 6px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <!-- Вход -->
+  <section id="login" class="card login hidden">
+    <h2>Вход в админ-панель</h2>
+    <p class="muted">Введите пароль, который задан в настройках Render (ADMIN_PASSWORD).</p>
+    <input type="password" id="pass" placeholder="Пароль" autocomplete="current-password">
+    <button class="btn" onclick="login()">Войти</button>
+    <div id="loginMsg"></div>
+  </section>
+
+  <!-- Панель -->
+  <section id="panel" class="hidden">
+    <div class="top">
+      <h1>Админ-панель</h1>
+      <div class="row">
+        <button class="btn tonal" onclick="refresh()">Обновить</button>
+        <button class="btn tonal" onclick="logout()">Выйти</button>
+      </div>
+    </div>
+
+    <nav class="tabs">
+      <button class="tab active" data-tab="overview" onclick="showTab('overview')">Обзор</button>
+      <button class="tab" data-tab="users" onclick="showTab('users')">Пользователи</button>
+      <button class="tab" data-tab="recent" onclick="showTab('recent')">Партии</button>
+      <button class="tab" data-tab="broadcast" onclick="showTab('broadcast')">Рассылка</button>
+      <button class="tab" data-tab="history" onclick="showTab('history')">История рассылок</button>
+    </nav>
+
+    <!-- Обзор -->
+    <section id="tab-overview" class="tabpane">
+      <div class="card">
+        <h2>Общая статистика</h2>
+        <div class="stats" id="totals"></div>
+      </div>
+      <div class="card">
+        <h2>По играм</h2>
+        <div class="scroll"><table id="byGame"></table></div>
+      </div>
+    </section>
+
+    <!-- Пользователи -->
+    <section id="tab-users" class="tabpane hidden">
+      <div class="card">
+        <h2>Игроки</h2>
+        <div class="scroll"><table id="users"></table></div>
+      </div>
+    </section>
+
+    <!-- Партии -->
+    <section id="tab-recent" class="tabpane hidden">
+      <div class="card">
+        <h2>Последние результаты</h2>
+        <div class="scroll"><table id="recent"></table></div>
+      </div>
+    </section>
+
+    <!-- Рассылка -->
+    <section id="tab-broadcast" class="tabpane hidden">
+      <div class="card">
+        <h2>Рассылка всем пользователям бота</h2>
+        <p class="muted">Сообщение получат все, кто хотя бы раз открыл бота и не заблокировал его.</p>
+        <textarea id="text" maxlength="4000" placeholder="Текст сообщения" oninput="counter()"></textarea>
+        <div class="counter" id="counter">0 / 4000</div>
+        <div class="row" style="margin-top:12px">
+          <label class="checkbox"><input type="checkbox" id="withButton" checked> Добавить кнопку «Играть»</label>
+        </div>
+        <div class="row" style="margin-top:14px">
+          <button class="btn" id="sendBtn" onclick="broadcast()">Отправить всем</button>
+        </div>
+        <div id="broadcastMsg"></div>
+      </div>
+    </section>
+
+    <!-- История -->
+    <section id="tab-history" class="tabpane hidden">
+      <div class="card">
+        <h2>История рассылок</h2>
+        <div class="scroll"><table id="history"></table></div>
+      </div>
+    </section>
+  </section>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const GAME = { rps: 'КНБ', ttt: 'Крестики', chess: 'Шахматы', checkers: 'Шашки' };
+const fmt = ts => ts ? new Date(ts * 1000).toLocaleString('ru-RU', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '—';
+
+let token = localStorage.getItem('adminToken') || '';
+let timer = null;
+
+// Тема как в игре
+(function () {
+  let t = null; try { t = localStorage.getItem('theme'); } catch (e) {}
+  document.documentElement.dataset.theme = t || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+})();
+
+async function api(path, opts = {}) {
+  const res = await fetch('/admin/api/' + path, {
+    ...opts,
+    headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token, ...(opts.headers || {}) }
+  });
+  const data = await res.json().catch(() => ({}));
+  if (res.status === 401) { logout(); throw new Error(data.error || 'Войдите снова'); }
+  if (!res.ok) throw new Error(data.error || 'Ошибка ' + res.status);
+  return data;
+}
+
+async function login() {
+  $('loginMsg').innerHTML = '';
+  try {
+    const res = await fetch('/admin/api/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ password: $('pass').value }) });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || 'Ошибка входа');
+    token = data.token;
+    localStorage.setItem('adminToken', token);
+    $('pass').value = '';
+    openPanel();
+  } catch (e) {
+    $('loginMsg').innerHTML = `<div class="msg err">${esc(e.message)}</div>`;
+  }
+}
+
+function logout() {
+  token = ''; localStorage.removeItem('adminToken');
+  clearInterval(timer);
+  $('panel').classList.add('hidden');
+  $('login').classList.remove('hidden');
+}
+
+function openPanel() {
+  $('login').classList.add('hidden');
+  $('panel').classList.remove('hidden');
+  refresh();
+  clearInterval(timer);
+  timer = setInterval(() => { if (!document.hidden) refresh(); }, 30000);
+}
+
+function showTab(name) {
+  document.querySelectorAll('.tabpane').forEach(p => p.classList.add('hidden'));
+  document.querySelectorAll('.tab').forEach(t => t.classList.toggle('active', t.dataset.tab === name));
+  $('tab-' + name).classList.remove('hidden');
+  refresh();
+}
+
+function currentTab() {
+  const t = document.querySelector('.tab.active');
+  return t ? t.dataset.tab : 'overview';
+}
+
+async function refresh() {
+  if (!token) return;
+  try {
+    const tab = currentTab();
+    if (tab === 'overview') await loadOverview();
+    else if (tab === 'users') await loadUsers();
+    else if (tab === 'recent') await loadRecent();
+    else if (tab === 'history') await loadHistory();
+  } catch (e) { console.error(e); }
+}
+
+async function loadOverview() {
+  const d = await api('overview');
+  const t = d.totals;
+  const cards = [
+    ['Пользователей', t.users], ['Активны за сутки', t.activeDay],
+    ['Получают рассылку', t.chats], ['Заблокировали бота', t.blocked],
+    ['Записей результатов', t.results], ['Побед', t.wins], ['Поражений', t.losses], ['Ничьих', t.draws]
+  ];
+  $('totals').innerHTML = cards.map(([l, v]) => `<div class="stat"><div class="v">${v}</div><div class="l">${l}</div></div>`).join('');
+  $('byGame').innerHTML = '<tr><th>Игра</th><th class="num">Записей</th><th class="num">Побед</th><th class="num">Поражений</th><th class="num">Ничьих</th></tr>' +
+    (d.byGame.length ? d.byGame.map(g => `<tr><td>${GAME[g.game] || esc(g.game)}</td><td class="num">${g.total}</td><td class="num">${g.wins}</td><td class="num">${g.losses}</td><td class="num">${g.draws}</td></tr>`).join('')
+      : '<tr><td colspan="5" class="muted">Партий пока нет</td></tr>');
+}
+
+async function loadUsers() {
+  const rows = await api('users');
+  $('users').innerHTML = '<tr><th>Имя</th><th>ID</th><th>Последний визит</th><th class="num">Партий</th><th class="num">П / Пр / Н</th><th>Рассылка</th></tr>' +
+    (rows.length ? rows.map(u => {
+      const status = u.blocked ? '<span class="chip bad">заблокировал</span>' : (u.hasChat ? '<span class="chip">получает</span>' : '<span class="muted">не писал боту</span>');
+      return `<tr><td>${esc(u.name)}</td><td>${u.id}</td><td>${fmt(u.last_seen)}</td><td class="num">${u.games}</td>
+        <td class="num">${u.wins || 0} / ${u.losses || 0} / ${u.draws || 0}</td><td>${status}</td></tr>`;
+    }).join('') : '<tr><td colspan="6" class="muted">Игроков пока нет</td></tr>');
+}
+
+async function loadRecent() {
+  const rows = await api('recent');
+  $('recent').innerHTML = '<tr><th>Время</th><th>Игрок</th><th>Игра</th><th>Итог</th></tr>' +
+    (rows.length ? rows.map(r => {
+      const out = { win: 'победа', loss: 'поражение', draw: 'ничья' }[r.outcome] || r.outcome;
+      return `<tr><td>${fmt(r.played_at)}</td><td>${esc(r.name)}</td><td>${GAME[r.game] || esc(r.game)}</td><td>${out}</td></tr>`;
+    }).join('') : '<tr><td colspan="4" class="muted">Партий пока нет</td></tr>');
+}
+
+const STATUS = { queued: 'в очереди', running: 'идёт', done: 'готово' };
+async function loadHistory() {
+  const rows = await api('broadcasts');
+  $('history').innerHTML = '<tr><th>Дата</th><th>Текст</th><th>Статус</th><th class="num">Всего</th><th class="num">Отправлено</th><th class="num">Ошибок</th></tr>' +
+    (rows.length ? rows.map(b => `<tr><td>${fmt(b.created_at)}</td><td>${esc(b.text.slice(0, 80))}${b.text.length > 80 ? '…' : ''}</td>
+      <td>${STATUS[b.status] || b.status}</td><td class="num">${b.total}</td><td class="num">${b.sent}</td><td class="num">${b.failed}</td></tr>`).join('')
+      : '<tr><td colspan="6" class="muted">Рассылок пока не было</td></tr>');
+}
+
+function counter() { $('counter').textContent = $('text').value.length + ' / 4000'; }
+
+async function broadcast() {
+  const text = $('text').value.trim();
+  if (!text) return;
+  if (!confirm(`Отправить это сообщение всем пользователям?\n\n${text.slice(0, 200)}`)) return;
+  $('sendBtn').disabled = true;
+  try {
+    const d = await api('broadcast', { method: 'POST', body: JSON.stringify({ text, withButton: $('withButton').checked }) });
+    $('broadcastMsg').innerHTML = `<div class="msg ok">Рассылка #${d.id} запущена. Смотрите прогресс во вкладке «История рассылок».</div>`;
+    $('text').value = ''; counter();
+  } catch (e) {
+    $('broadcastMsg').innerHTML = `<div class="msg err">${esc(e.message)}</div>`;
+  } finally {
+    $('sendBtn').disabled = false;
+  }
+}
+
+// старт
+if (token) openPanel(); else $('login').classList.remove('hidden');
+$('pass').addEventListener('keydown', e => { if (e.key === 'Enter') login(); });
+</script>
+</body>
+</html>

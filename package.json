@@ -1,0 +1,12 @@
+{
+  "name": "mini-games",
+  "version": "1.0.0",
+  "private": true,
+  "main": "server.js",
+  "scripts": { "start": "node server.js" },
+  "engines": { "node": "22.x" },
+  "dependencies": {
+    "better-sqlite3": "11.10.0",
+    "ws": "^8.18.0"
+  }
+}

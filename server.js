@@ -1,0 +1,1180 @@
+const http = require('http');
+const fs = require('fs');
+const path = require('path');
+const crypto = require('crypto');
+const { WebSocketServer } = require('ws');
+const { Pool, types } = require('pg');
+
+// PostgreSQL отдаёт большие целые и суммы строками: переводим в числа
+types.setTypeParser(20, v => parseInt(v, 10));
+types.setTypeParser(1700, v => parseFloat(v));
+
+const PORT = process.env.PORT || 3000;
+const BOT_TOKEN = process.env.BOT_TOKEN; // задаётся в Render, не в коде
+const DATABASE_URL = process.env.DATABASE_URL; // строка подключения Neon, задаётся в Render
+const APP_URL = process.env.APP_URL || process.env.RENDER_EXTERNAL_URL || 'https://sdam1igam1i.onrender.com';
+const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD; // задаётся в Render
+const WEBHOOK_PATH = '/tg/' + crypto.createHash('sha256').update(BOT_TOKEN || 'dev').digest('hex').slice(0, 24);
+const adminTokens = new Map(); // token -> время окончания
+
+const START_TEXT = `Привет! 👋 Добро пожаловать в Мини-игры.
+
+💣 Сапёр вдвоём — главная игра
+🪨 Камень-ножницы-бумага
+❌ Крестики-нолики
+♞ Шахматы
+⛂ Шашки
+
+Нажмите «Играть», создайте партию с ботом или комнату для друга.
+
+👨‍💻 Автор: @SDam1iG
+📅 Версия: 1.2
+💬 Есть идея или нашли ошибку? Напишите автору.`;
+
+if (!DATABASE_URL) {
+  console.error('DATABASE_URL не задан: добавьте строку подключения Neon в Environment на Render');
+  process.exit(1);
+}
+if (!BOT_TOKEN) console.warn('BOT_TOKEN не задан: проверка Telegram отключена (только для разработки)');
+
+// ---- База данных (PostgreSQL) ----
+const pool = new Pool({ connectionString: DATABASE_URL, ssl: { rejectUnauthorized: false }, max: 5 });
+const q = (text, params = []) => pool.query(text, params).then(r => r.rows);
+const one = async (text, params) => (await q(text, params))[0];
+const unix = () => Math.floor(Date.now() / 1000);
+
+async function initDb() {
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS users (
+      id BIGINT PRIMARY KEY,
+      name TEXT NOT NULL,
+      last_seen BIGINT
+    );
+    CREATE TABLE IF NOT EXISTS results (
+      id SERIAL PRIMARY KEY,
+      game TEXT NOT NULL,
+      player_id BIGINT NOT NULL,
+      outcome TEXT NOT NULL,
+      played_at BIGINT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS chats (
+      user_id BIGINT PRIMARY KEY,
+      chat_id BIGINT NOT NULL,
+      first_seen BIGINT NOT NULL,
+      blocked INT NOT NULL DEFAULT 0
+    );
+    CREATE TABLE IF NOT EXISTS broadcasts (
+      id SERIAL PRIMARY KEY,
+      created_at BIGINT NOT NULL,
+      text TEXT NOT NULL,
+      with_button INT NOT NULL,
+      status TEXT NOT NULL,
+      total INT NOT NULL DEFAULT 0,
+      sent INT NOT NULL DEFAULT 0,
+      failed INT NOT NULL DEFAULT 0
+    );
+  `);
+  await pool.query('ALTER TABLE users ADD COLUMN IF NOT EXISTS banned INT NOT NULL DEFAULT 0');
+  await pool.query('ALTER TABLE broadcasts ADD COLUMN IF NOT EXISTS scheduled_at BIGINT');
+}
+
+// ---- Telegram ----
+async function tgApi(method, body) {
+  if (!BOT_TOKEN) return null;
+  const r = await fetch(`https://api.telegram.org/bot${BOT_TOKEN}/${method}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body)
+  });
+  return r.json().catch(() => null);
+}
+
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+async function handleUpdate(update) {
+  const msg = update.message;
+  if (!msg || msg.chat.type !== 'private' || !msg.from) return;
+  // запоминаем чат, чтобы потом отправлять рассылку
+  await q(`INSERT INTO chats (user_id, chat_id, first_seen) VALUES ($1, $2, $3)
+    ON CONFLICT (user_id) DO UPDATE SET chat_id = EXCLUDED.chat_id, blocked = 0`,
+    [msg.from.id, msg.chat.id, unix()]);
+  if (!msg.text) return;
+  if (!/^\/start(@\w+)?(\s|$)/.test(msg.text)) return;
+  await tgApi('sendMessage', {
+    chat_id: msg.chat.id,
+    text: START_TEXT,
+    reply_markup: { inline_keyboard: [[{ text: '🎮 Играть', web_app: { url: APP_URL } }]] }
+  });
+}
+
+// Проверка initData по официальной схеме Telegram Mini Apps
+function verifyInitData(initData) {
+  if (!BOT_TOKEN) return null; // режим разработки
+  const params = new URLSearchParams(initData || '');
+  const hash = params.get('hash');
+  if (!hash) return null;
+  params.delete('hash');
+  const dataCheck = [...params.entries()].map(([k, v]) => `${k}=${v}`).sort().join('\n');
+  const secret = crypto.createHmac('sha256', 'WebAppData').update(BOT_TOKEN).digest();
+  const calc = crypto.createHmac('sha256', secret).update(dataCheck).digest('hex');
+  if (calc !== hash) return null;
+  if (Date.now() / 1000 - Number(params.get('auth_date')) > 86400) return null;
+  const user = JSON.parse(params.get('user') || 'null');
+  return user && user.id ? { id: user.id, name: user.first_name || user.username || String(user.id) } : null;
+}
+
+// ---- HTTP ----
+const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'application/javascript', '.css': 'text/css' };
+const server = http.createServer((req, res) => {
+  const url = new URL(req.url, 'http://x');
+
+  if (url.pathname === '/api/stats') {
+    return q(`
+      SELECT u.id AS id, u.name AS name, r.game AS game,
+        SUM(CASE WHEN r.outcome = 'win' THEN 1 ELSE 0 END) AS wins,
+        SUM(CASE WHEN r.outcome = 'loss' THEN 1 ELSE 0 END) AS losses,
+        SUM(CASE WHEN r.outcome = 'draw' THEN 1 ELSE 0 END) AS draws
+      FROM results r JOIN users u ON u.id = r.player_id
+      GROUP BY u.id, u.name, r.game ORDER BY wins DESC LIMIT 100`)
+      .then(rows => { res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(rows)); })
+      .catch(e => { console.error('stats', e); res.writeHead(500, { 'Content-Type': 'application/json' }); res.end('[]'); });
+  }
+
+  if (url.pathname.startsWith('/admin/api/')) {
+    return handleAdminApi(req, res, url).catch(e => {
+      console.error('admin api', e);
+      if (!res.headersSent) { res.writeHead(500, { 'Content-Type': 'application/json' }); res.end('{"error":"server"}'); }
+    });
+  }
+
+  if (req.method === 'POST' && url.pathname === WEBHOOK_PATH) {
+    let body = '';
+    req.on('data', chunk => { body += chunk; if (body.length > 1e6) req.destroy(); });
+    req.on('end', () => {
+      res.writeHead(200); res.end('ok'); // отвечаем сразу, чтобы Telegram не повторял запрос
+      try { handleUpdate(JSON.parse(body)).catch(e => console.error('handleUpdate', e)); } catch (e) { console.error('bad update', e); }
+    });
+    return;
+  }
+
+  let file = url.pathname === '/' ? '/index.html' : url.pathname;
+  if (file === '/admin' || file === '/admin/') file = '/admin/index.html';
+  const full = path.join(__dirname, 'public', path.normalize(file));
+  if (!full.startsWith(path.join(__dirname, 'public'))) { res.writeHead(403); return res.end(); }
+  fs.readFile(full, (err, data) => {
+    if (err) { res.writeHead(404); return res.end('Not found'); }
+    res.writeHead(200, { 'Content-Type': MIME[path.extname(full)] || 'application/octet-stream' });
+    res.end(data);
+  });
+});
+
+// =====================================================
+// Игровые движки. Каждый движок: init, current, legal, apply, result, bot, view
+// =====================================================
+const inside = (r, c) => r >= 0 && r < 8 && c >= 0 && c < 8;
+
+// ---- Камень-ножницы-бумага ----
+const RPS_WIN = { rock: 'scissors', scissors: 'paper', paper: 'rock' };
+const RPS = {
+  init: () => ({ moves: [null, null] }),
+  current: s => [0, 1].filter(i => !s.moves[i]),
+  legal: (s, seat) => (s.moves[seat] ? [] : ['rock', 'paper', 'scissors']),
+  apply: (s, seat, mv) => (s.moves[seat] || !['rock', 'paper', 'scissors'].includes(mv)
+    ? null : { moves: s.moves.map((m, i) => (i === seat ? mv : m)) }),
+  result(s) {
+    const [a, b] = s.moves;
+    if (!a || !b) return null;
+    if (a === b) return { winner: 'draw' };
+    return { winner: RPS_WIN[a] === b ? 0 : 1 };
+  },
+  bot: () => ['rock', 'paper', 'scissors'][Math.floor(Math.random() * 3)],
+  view: (s, over) => (over ? { moves: s.moves } : { ready: s.moves.map(Boolean) })
+};
+
+// ---- Крестики-нолики ----
+const TTT_LINES = [[0,1,2],[3,4,5],[6,7,8],[0,3,6],[1,4,7],[2,5,8],[0,4,8],[2,4,6]];
+function tttWinner(b) {
+  for (const [a, c, d] of TTT_LINES) if (b[a] && b[a] === b[c] && b[a] === b[d]) return b[a];
+  return b.every(Boolean) ? 'draw' : null;
+}
+const TTT = {
+  init: () => ({ board: Array(9).fill(null), turn: 0 }),
+  current: s => (tttWinner(s.board) ? [] : [s.turn]),
+  legal: (s, seat) => {
+    if (s.turn !== seat || tttWinner(s.board)) return [];
+    return s.board.map((v, i) => (v ? null : i)).filter(i => i !== null);
+  },
+  apply(s, seat, cell) {
+    if (!TTT.legal(s, seat).includes(cell)) return null;
+    const board = s.board.slice();
+    board[cell] = seat === 0 ? 'X' : 'O';
+    return { board, turn: 1 - s.turn };
+  },
+  result(s) {
+    const w = tttWinner(s.board);
+    if (!w) return null;
+    return { winner: w === 'draw' ? 'draw' : (w === 'X' ? 0 : 1) };
+  },
+  bot(s, seat) {
+    const mine = seat === 0 ? 'X' : 'O';
+    const theirs = seat === 0 ? 'O' : 'X';
+    const empty = s.board.map((v, i) => (v ? null : i)).filter(i => i !== null);
+    for (const mark of [mine, theirs]) {
+      for (const i of empty) {
+        const b = s.board.slice(); b[i] = mark;
+        if (tttWinner(b) === mark) return i;
+      }
+    }
+    if (!s.board[4]) return 4;
+    const corners = [0, 2, 6, 8].filter(i => !s.board[i]);
+    if (corners.length) return corners[Math.floor(Math.random() * corners.length)];
+    return empty[Math.floor(Math.random() * empty.length)];
+  },
+  view: s => ({ board: s.board, turn: s.turn })
+};
+
+// ---- Шахматы (с рокировкой и взятием на проходе, превращение в ферзя) ----
+const CH_VAL = { p: 1, n: 3, b: 3, r: 5, q: 9, k: 0 };
+const KN = [[-2,-1],[-2,1],[-1,-2],[-1,2],[1,-2],[1,2],[2,-1],[2,1]];
+const KG = [[-1,-1],[-1,0],[-1,1],[0,-1],[0,1],[1,-1],[1,0],[1,1]];
+const DIAG = [[-1,-1],[-1,1],[1,-1],[1,1]];
+const ORTH = [[-1,0],[1,0],[0,-1],[0,1]];
+const ROOK_CORNER = { 0: 'bQ', 7: 'bK', 56: 'wQ', 63: 'wK' };
+
+const chAt = (b, r, c) => (inside(r, c) ? b[r * 8 + c] : null);
+
+function rayAttacked(b, r, c, dr, dc, by, types) {
+  let rr = r + dr, cc = c + dc;
+  while (inside(rr, cc)) {
+    const p = b[rr * 8 + cc];
+    if (p) return p.c === by && types.includes(p.t);
+    rr += dr; cc += dc;
+  }
+  return false;
+}
+
+function attacked(b, sq, by) {
+  const r = Math.floor(sq / 8), c = sq % 8;
+  const pr = by === 'w' ? r + 1 : r - 1;
+  for (const dc of [-1, 1]) { const p = chAt(b, pr, c + dc); if (p && p.c === by && p.t === 'p') return true; }
+  for (const [dr, dc] of KN) { const p = chAt(b, r + dr, c + dc); if (p && p.c === by && p.t === 'n') return true; }
+  for (const [dr, dc] of KG) { const p = chAt(b, r + dr, c + dc); if (p && p.c === by && p.t === 'k') return true; }
+  for (const [dr, dc] of DIAG) if (rayAttacked(b, r, c, dr, dc, by, ['b', 'q'])) return true;
+  for (const [dr, dc] of ORTH) if (rayAttacked(b, r, c, dr, dc, by, ['r', 'q'])) return true;
+  return false;
+}
+
+function kingSquare(b, col) {
+  for (let i = 0; i < 64; i++) if (b[i] && b[i].c === col && b[i].t === 'k') return i;
+  return -1;
+}
+function inCheck(b, col) {
+  const k = kingSquare(b, col);
+  return k >= 0 && attacked(b, k, col === 'w' ? 'b' : 'w');
+}
+
+function chPseudo(s, from) {
+  const b = s.board, p = b[from], col = p.c, opp = col === 'w' ? 'b' : 'w';
+  const r = Math.floor(from / 8), c = from % 8;
+  const moves = [];
+  const to = (tr, tc, extra) => {
+    const t = chAt(b, tr, tc);
+    if (inside(tr, tc) && (!t || t.c !== col)) moves.push({ from, to: tr * 8 + tc, ...extra });
+  };
+  const slide = (dr, dc) => {
+    let rr = r + dr, cc = c + dc;
+    while (inside(rr, cc)) {
+      const t = b[rr * 8 + cc];
+      if (t) { if (t.c === opp) moves.push({ from, to: rr * 8 + cc }); break; }
+      moves.push({ from, to: rr * 8 + cc });
+      rr += dr; cc += dc;
+    }
+  };
+
+  if (p.t === 'p') {
+    const dir = col === 'w' ? -1 : 1, startR = col === 'w' ? 6 : 1, promoR = col === 'w' ? 0 : 7;
+    const push = (sq, extra) => {
+      if (Math.floor(sq / 8) === promoR) for (const pp of ['q', 'r', 'b', 'n']) moves.push({ from, to: sq, promo: pp, ...extra });
+      else moves.push({ from, to: sq, ...extra });
+    };
+    const fr = r + dir;
+    if (inside(fr, c) && !b[fr * 8 + c]) {
+      push(fr * 8 + c, {});
+      const fr2 = r + 2 * dir;
+      if (r === startR && !b[fr2 * 8 + c]) moves.push({ from, to: fr2 * 8 + c, dbl: true });
+    }
+    for (const dc of [-1, 1]) {
+      const tr = r + dir, tc = c + dc;
+      if (!inside(tr, tc)) continue;
+      const t = b[tr * 8 + tc];
+      if (t && t.c === opp) push(tr * 8 + tc, {});
+      else if (s.ep === tr * 8 + tc) moves.push({ from, to: tr * 8 + tc, enpassant: true });
+    }
+    return moves;
+  }
+  if (p.t === 'n') for (const [dr, dc] of KN) to(r + dr, c + dc, {});
+  if (p.t === 'k') {
+    for (const [dr, dc] of KG) to(r + dr, c + dc, {});
+    const base = col === 'w' ? 56 : 0;
+    if (from === base + 4 && !attacked(b, from, opp)) {
+      const rk = b[base + 7], rq = b[base];
+      if (s.castle[col + 'K'] && rk && rk.t === 'r' && rk.c === col && !b[base + 5] && !b[base + 6]
+        && !attacked(b, base + 5, opp) && !attacked(b, base + 6, opp))
+        moves.push({ from, to: base + 6, castle: 'K' });
+      if (s.castle[col + 'Q'] && rq && rq.t === 'r' && rq.c === col && !b[base + 1] && !b[base + 2] && !b[base + 3]
+        && !attacked(b, base + 3, opp) && !attacked(b, base + 2, opp))
+        moves.push({ from, to: base + 2, castle: 'Q' });
+    }
+  }
+  if (p.t === 'b' || p.t === 'q') for (const [dr, dc] of DIAG) slide(dr, dc);
+  if (p.t === 'r' || p.t === 'q') for (const [dr, dc] of ORTH) slide(dr, dc);
+  return moves;
+}
+
+function chMake(s, mv) {
+  const b = s.board.slice();
+  const p = b[mv.from], col = p.c;
+  b[mv.to] = p; b[mv.from] = null;
+  if (mv.enpassant) b[mv.to + (col === 'w' ? 8 : -8)] = null;
+  if (mv.castle) {
+    const base = col === 'w' ? 56 : 0;
+    if (mv.castle === 'K') { b[base + 5] = b[base + 7]; b[base + 7] = null; }
+    else { b[base + 3] = b[base]; b[base] = null; }
+  }
+  if (mv.promo) b[mv.to] = { c: col, t: mv.promo };
+  const castle = { ...s.castle };
+  if (p.t === 'k') { castle[col + 'K'] = false; castle[col + 'Q'] = false; }
+  for (const sq of [mv.from, mv.to]) if (ROOK_CORNER[sq]) castle[ROOK_CORNER[sq]] = false;
+  return {
+    board: b,
+    turn: col === 'w' ? 'b' : 'w',
+    castle,
+    ep: mv.dbl ? (mv.from + mv.to) / 2 : null,
+    idle: (p.t === 'p' || mv.enpassant || s.board[mv.to]) ? 0 : (s.idle || 0) + 1,
+    last: { from: mv.from, to: mv.to }
+  };
+}
+
+function chLegal(s) {
+  const out = [];
+  for (let i = 0; i < 64; i++) {
+    const p = s.board[i];
+    if (!p || p.c !== s.turn) continue;
+    for (const m of chPseudo(s, i)) if (!inCheck(chMake(s, m).board, s.turn)) out.push(m);
+  }
+  return out;
+}
+
+const CH = {
+  init: () => {
+    const b = Array(64).fill(null);
+    const back = ['r', 'n', 'b', 'q', 'k', 'b', 'n', 'r'];
+    for (let c = 0; c < 8; c++) {
+      b[c] = { c: 'b', t: back[c] }; b[8 + c] = { c: 'b', t: 'p' };
+      b[48 + c] = { c: 'w', t: 'p' }; b[56 + c] = { c: 'w', t: back[c] };
+    }
+    return { board: b, turn: 'w', castle: { wK: true, wQ: true, bK: true, bQ: true }, ep: null, idle: 0, last: null };
+  },
+  current: s => [s.turn === 'w' ? 0 : 1],
+  legal: (s, seat) => (seat === (s.turn === 'w' ? 0 : 1) ? chLegal(s) : []),
+  apply(s, seat, mv) {
+    const found = CH.legal(s, seat).find(x => JSON.stringify(x) === JSON.stringify(mv));
+    return found ? chMake(s, found) : null;
+  },
+  result(s) {
+    if (chLegal(s).length) return s.idle >= 100 ? { winner: 'draw' } : null; // правило 50 ходов
+    if (inCheck(s.board, s.turn)) return { winner: s.turn === 'w' ? 1 : 0 };
+    return { winner: 'draw' };
+  },
+  bot(s) {
+    const L = chLegal(s);
+    let best = null, bestScore = -Infinity;
+    for (const m of L) {
+      const target = s.board[m.to] || (m.enpassant ? { t: 'p' } : null);
+      const score = (target ? CH_VAL[target.t] : 0) + (m.promo ? 8 : 0) + (m.castle ? 0.5 : 0) + Math.random() * 0.5;
+      if (score > bestScore) { bestScore = score; best = m; }
+    }
+    return best;
+  },
+  view(s) {
+    const check = inCheck(s.board, s.turn) ? kingSquare(s.board, s.turn) : null;
+    return { board: s.board, turn: s.turn, check, last: s.last };
+  }
+};
+
+// ---- Шашки (русские правила) ----
+// Простая шашка ходит на одну клетку вперёд и бьёт в любую сторону (назад тоже).
+// Дамка ходит по диагонали на любое расстояние и бьёт на любое расстояние (летающая дамка).
+// Бой обязателен. Серия взятий продолжается. Превращение в дамку заканчивает ход.
+// Ничья после 40 ходов без взятий.
+const CK_DIAG = [[-1, -1], [-1, 1], [1, -1], [1, 1]];
+const CK_FWD = { w: [[-1, -1], [-1, 1]], b: [[1, -1], [1, 1]] };
+const ckPromoRow = c => (c === 'w' ? 0 : 7);
+
+// Обычные ходы без взятия
+function ckSteps(b, i, p) {
+  const r = Math.floor(i / 8), c = i % 8, out = [];
+  const dirs = p.k ? CK_DIAG : CK_FWD[p.c];
+  for (const [dr, dc] of dirs) {
+    let rr = r + dr, cc = c + dc;
+    while (inside(rr, cc) && !b[rr * 8 + cc]) {
+      out.push({ path: [i, rr * 8 + cc] });
+      if (!p.k) break;
+      rr += dr; cc += dc;
+    }
+  }
+  return out;
+}
+
+// Варианты одного взятия из клетки from. taken — уже взятые в этом ходу фигуры (их нельзя бить второй раз)
+function ckJumpOptions(b, from, p, taken) {
+  const r = Math.floor(from / 8), c = from % 8, out = [];
+  for (const [dr, dc] of CK_DIAG) {
+    if (!p.k) {
+      const r1 = r + dr, c1 = c + dc, r2 = r + 2 * dr, c2 = c + 2 * dc;
+      if (!inside(r2, c2)) continue;
+      const mid = b[r1 * 8 + c1];
+      if (mid && mid.c !== p.c && !taken.has(r1 * 8 + c1) && !b[r2 * 8 + c2]) {
+        out.push({ over: r1 * 8 + c1, land: [r2 * 8 + c2] });
+      }
+    } else {
+      let rr = r + dr, cc = c + dc;
+      while (inside(rr, cc) && !b[rr * 8 + cc]) { rr += dr; cc += dc; }
+      if (!inside(rr, cc)) continue;
+      const sq = rr * 8 + cc, mid = b[sq];
+      if (!mid || mid.c === p.c || taken.has(sq)) continue;
+      const lands = [];
+      let lr = rr + dr, lc = cc + dc;
+      while (inside(lr, lc) && !b[lr * 8 + lc]) { lands.push(lr * 8 + lc); lr += dr; lc += dc; }
+      if (lands.length) out.push({ over: sq, land: lands });
+    }
+  }
+  return out;
+}
+
+// Все цепочки взятий из клетки; возвращает массивы клеток пути
+function ckChains(b, from, p, taken, path, out) {
+  let extended = false;
+  for (const opt of ckJumpOptions(b, from, p, taken)) {
+    for (const land of opt.land) {
+      extended = true;
+      const nt = new Set(taken); nt.add(opt.over);
+      if (!p.k && Math.floor(land / 8) === ckPromoRow(p.c)) {
+        out.push([...path, land]); // превращение заканчивает ход
+      } else {
+        ckChains(b, land, p, nt, [...path, land], out);
+      }
+    }
+  }
+  if (!extended && path.length > 1) out.push(path);
+}
+
+function ckLegal(s, color) {
+  const caps = [], steps = [];
+  for (let i = 0; i < 64; i++) {
+    const p = s.board[i];
+    if (!p || p.c !== color) continue;
+    const bb = s.board.slice();
+    bb[i] = null;
+    const found = [];
+    ckChains(bb, i, p, new Set(), [i], found);
+    for (const path of found) caps.push({ path, cap: true });
+    steps.push(...ckSteps(s.board, i, p));
+  }
+  return caps.length ? caps : steps;
+}
+
+function ckMake(s, m) {
+  const b = s.board.slice();
+  let p = b[m.path[0]];
+  b[m.path[0]] = null;
+  let captured = false;
+  for (let i = 0; i < m.path.length - 1; i++) {
+    const a = m.path[i], z = m.path[i + 1];
+    const ra = Math.floor(a / 8), ca = a % 8, rz = Math.floor(z / 8), cz = z % 8;
+    const dr = Math.sign(rz - ra), dc = Math.sign(cz - ca);
+    let rr = ra + dr, cc = ca + dc;
+    while (rr !== rz) {
+      const sq = rr * 8 + cc;
+      if (b[sq]) { b[sq] = null; captured = true; break; }
+      rr += dr; cc += dc;
+    }
+  }
+  const to = m.path[m.path.length - 1];
+  if (!p.k && Math.floor(to / 8) === ckPromoRow(p.c)) p = { ...p, k: true };
+  b[to] = p;
+  return { board: b, turn: s.turn === 'w' ? 'b' : 'w', idle: captured ? 0 : s.idle + 1, last: { path: m.path } };
+}
+
+const CK = {
+  init: () => {
+    const b = Array(64).fill(null);
+    for (let r = 0; r < 8; r++) for (let c = 0; c < 8; c++) {
+      if ((r + c) % 2 !== 1) continue;
+      if (r < 3) b[r * 8 + c] = { c: 'b', k: false };
+      else if (r > 4) b[r * 8 + c] = { c: 'w', k: false };
+    }
+    return { board: b, turn: 'w', idle: 0, last: null };
+  },
+  current: s => [s.turn === 'w' ? 0 : 1],
+  legal: (s, seat) => (seat === (s.turn === 'w' ? 0 : 1) ? ckLegal(s, s.turn) : []),
+  apply(s, seat, mv) {
+    const found = CK.legal(s, seat).find(x => JSON.stringify(x) === JSON.stringify(mv));
+    return found ? ckMake(s, found) : null;
+  },
+  result(s) {
+    if (ckLegal(s, s.turn).length) return s.idle >= 40 ? { winner: 'draw' } : null;
+    return { winner: s.turn === 'w' ? 1 : 0 };
+  },
+  bot(s) {
+    const L = ckLegal(s, s.turn);
+    if (!L.length) return undefined;
+    // бот выбирает самое длинное взятие, иначе случайный ход
+    const caps = L.filter(m => m.cap);
+    if (caps.length) {
+      const maxLen = Math.max(...caps.map(m => m.path.length));
+      const best = caps.filter(m => m.path.length === maxLen);
+      return best[Math.floor(Math.random() * best.length)];
+    }
+    return L[Math.floor(Math.random() * L.length)];
+  },
+  view: s => ({ board: s.board, turn: s.turn, last: s.last })
+};
+
+// ---- Сапёр вдвоём ----
+// Поле 9x9, 10 мин. Игроки ходят по очереди, открывая клетку.
+// Первая клетка всегда безопасна. Если открыта мина — игрок проигрывает.
+// Пустая клетка без мин рядом открывает соседей. Когда открыты все безопасные клетки,
+// побеждает тот, у кого больше открытых клеток.
+const MN_COUNT = 10;
+const mnNeighbors = i => {
+  const r = Math.floor(i / 9), c = i % 9, out = [];
+  for (let dr = -1; dr <= 1; dr++) for (let dc = -1; dc <= 1; dc++) {
+    if (!dr && !dc) continue;
+    const rr = r + dr, cc = c + dc;
+    if (rr >= 0 && rr < 9 && cc >= 0 && cc < 9) out.push(rr * 9 + cc);
+  }
+  return out;
+};
+const mnCount = (mines, i) => mnNeighbors(i).filter(j => mines[j]).length;
+
+function mnPlace(first) {
+  const forbidden = new Set([first, ...mnNeighbors(first)]);
+  const free = [];
+  for (let i = 0; i < 81; i++) if (!forbidden.has(i)) free.push(i);
+  const mines = Array(81).fill(false);
+  for (let k = 0; k < MN_COUNT; k++) {
+    const j = Math.floor(Math.random() * free.length);
+    mines[free[j]] = true;
+    free.splice(j, 1);
+  }
+  return mines;
+}
+
+const MINES = {
+  init: () => ({ mines: null, open: Array(81).fill(null), turn: 0, lost: null, over: false, last: null }),
+  current: s => (s.over ? [] : [s.turn]),
+  legal: (s, seat) => {
+    if (s.over || s.turn !== seat) return [];
+    const out = [];
+    for (let i = 0; i < 81; i++) if (s.open[i] === null) out.push(i);
+    return out;
+  },
+  apply(s, seat, cell) {
+    if (!MINES.legal(s, seat).includes(cell)) return null;
+    const mines = s.mines || mnPlace(cell);
+    const open = s.open.slice();
+    let lost = s.lost;
+    open[cell] = seat;
+    if (mines[cell]) {
+      lost = seat;
+    } else if (mnCount(mines, cell) === 0) {
+      // открываем всю область пустых клеток
+      const queue = [cell];
+      while (queue.length) {
+        const i = queue.shift();
+        if (mnCount(mines, i) !== 0) continue;
+        for (const j of mnNeighbors(i)) {
+          if (open[j] === null && !mines[j]) { open[j] = seat; queue.push(j); }
+        }
+      }
+    }
+    const unopened = open.filter(v => v === null).length;
+    const over = lost !== null || unopened === MN_COUNT;
+    return { mines, open, turn: 1 - s.turn, lost, over, last: cell };
+  },
+  result(s) {
+    if (!s.over) return null;
+    if (s.lost !== null) return { winner: 1 - s.lost };
+    const a = s.open.filter(v => v === 0).length;
+    const b = s.open.filter(v => v === 1).length;
+    if (a === b) return { winner: 'draw' };
+    return { winner: a > b ? 0 : 1 };
+  },
+  bot(s) {
+    if (!s.mines) return 40; // первый ход — центр, он всегда безопасен
+    const L = MINES.legal(s, s.turn);
+    return L.length ? L[Math.floor(Math.random() * L.length)] : undefined;
+  },
+  view(s, over) {
+    const score = [s.open.filter(v => v === 0).length, s.open.filter(v => v === 1).length];
+    return {
+      cells: s.open.map((o, i) => {
+        if (o !== null) return { n: s.mines ? mnCount(s.mines, i) : 0, o, mine: !!(s.mines && s.mines[i]) };
+        if (over && s.mines && s.mines[i]) return { n: 0, o: null, mine: true };
+        return null;
+      }),
+      turn: s.turn, lost: s.lost, last: s.last, score
+    };
+  }
+};
+
+// ---- Арена башен: карточная битва на поле 9x16 ----
+// У каждого игрока три башни: главная (king) и две боковые (princess).
+// Игрок ставит карту на свою половину поля, бойцы идут к башням соперника и атакуют.
+// Башни стреляют сами. Побеждает тот, кто разрушит главную башню соперника.
+// После лимита ходов — у кого больше суммарного HP башен.
+const AR_W = 9, AR_H = 16, AR_MAX_TURNS = 80, AR_MAX_ELIXIR = 10;
+const AR_CARDS = {
+  knight:   { name: 'Рыцарь', icon: '⚔️', cost: 3, hp: 6, dmg: 2, range: 1, speed: 1, kind: 'unit' },
+  archer:   { name: 'Лучник', icon: '🏹', cost: 2, hp: 3, dmg: 1, range: 3, speed: 1, kind: 'unit' },
+  giant:    { name: 'Громила', icon: '🗿', cost: 5, hp: 12, dmg: 3, range: 1, speed: 1, kind: 'unit' },
+  goblin:   { name: 'Гоблин', icon: '👺', cost: 1, hp: 2, dmg: 1, range: 1, speed: 2, kind: 'unit' },
+  fireball: { name: 'Огненный шар', icon: '🔥', cost: 4, dmg: 4, radius: 1, kind: 'spell' }
+};
+const arCheb = (a, b) => Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y));
+
+function arTowers() {
+  return [
+    { id: 'k0', owner: 0, kind: 'king', x: 4, y: 15, hp: 200, range: 3, dmg: 2 },
+    { id: 'a0', owner: 0, kind: 'princess', x: 2, y: 12, hp: 100, range: 3, dmg: 2 },
+    { id: 'b0', owner: 0, kind: 'princess', x: 6, y: 12, hp: 100, range: 3, dmg: 2 },
+    { id: 'k1', owner: 1, kind: 'king', x: 4, y: 0, hp: 200, range: 3, dmg: 2 },
+    { id: 'a1', owner: 1, kind: 'princess', x: 2, y: 3, hp: 100, range: 3, dmg: 2 },
+    { id: 'b1', owner: 1, kind: 'princess', x: 6, y: 3, hp: 100, range: 3, dmg: 2 }
+  ];
+}
+
+// Клетка свободна: внутри поля, без живого бойца (кроме self) и без живой башни
+function arFree(units, towers, x, y, self) {
+  if (x < 0 || x >= AR_W || y < 0 || y >= AR_H) return false;
+  if (units.some(u => u !== self && u.hp > 0 && u.x === x && u.y === y)) return false;
+  if (towers.some(t => t.hp > 0 && t.x === x && t.y === y)) return false;
+  return true;
+}
+
+// Один ход боя: сначала бойцы, потом башни
+function arTick(units, towers) {
+  const order = units.slice().sort((a, b) => a.owner - b.owner || a.id - b.id);
+  for (const u of order) {
+    if (u.hp <= 0) continue;
+    const card = AR_CARDS[u.type];
+    const enemy = 1 - u.owner;
+    // 1) атакуем ближайшего вражеского бойца в радиусе
+    let target = null, bd = Infinity;
+    for (const e of units) {
+      if (e.owner !== enemy || e.hp <= 0) continue;
+      const d = arCheb(u, e);
+      if (d <= card.range && d < bd) { bd = d; target = e; }
+    }
+    if (target) { target.hp -= card.dmg; continue; }
+    // 2) иначе атакуем вражескую башню в радиусе
+    let tower = null; bd = Infinity;
+    for (const t of towers) {
+      if (t.owner !== enemy || t.hp <= 0) continue;
+      const d = arCheb(u, t);
+      if (d <= card.range && d < bd) { bd = d; tower = t; }
+    }
+    if (tower) { tower.hp -= card.dmg; continue; }
+    // 3) иначе идём к ближайшей вражеской цели
+    let goal = null, gd = Infinity;
+    for (const e of [...units.filter(e => e.owner === enemy && e.hp > 0), ...towers.filter(t => t.owner === enemy && t.hp > 0)]) {
+      const d = arCheb(u, e);
+      if (d < gd) { gd = d; goal = e; }
+    }
+    if (!goal) continue;
+    for (let st = 0; st < card.speed; st++) {
+      const dx = Math.sign(goal.x - u.x), dy = Math.sign(goal.y - u.y);
+      let moved = false;
+      for (const [ox, oy] of [[dx, dy], [0, dy], [dx, 0]]) {
+        if (!ox && !oy) continue;
+        if (arFree(units, towers, u.x + ox, u.y + oy, u)) {
+          u.x += ox; u.y += oy; moved = true; break;
+        }
+      }
+      if (!moved) break;
+    }
+  }
+  // башни стреляют по ближайшему вражескому бойцу в радиусе
+  for (const t of towers) {
+    if (t.hp <= 0) continue;
+    const enemy = 1 - t.owner;
+    let target = null, bd = Infinity;
+    for (const e of units) {
+      if (e.owner !== enemy || e.hp <= 0) continue;
+      const d = arCheb(t, e);
+      if (d <= t.range && d < bd) { bd = d; target = e; }
+    }
+    if (target) target.hp -= t.dmg;
+  }
+  for (let i = units.length - 1; i >= 0; i--) if (units[i].hp <= 0) units.splice(i, 1);
+}
+
+const ARENA = {
+  init: () => ({ units: [], towers: arTowers(), elixir: [5, 5], turn: 0, turnNo: 0, nextId: 1, over: false, last: null }),
+  current: s => (s.over ? [] : [s.turn]),
+  legal(s, seat) {
+    if (s.over || s.turn !== seat) return [];
+    const out = [{ pass: true }];
+    const rows = seat === 0 ? [9, 10, 11, 12, 13, 14, 15] : [0, 1, 2, 3, 4, 5, 6];
+    for (const key of Object.keys(AR_CARDS)) {
+      const card = AR_CARDS[key];
+      if (s.elixir[seat] < card.cost) continue;
+      if (card.kind === 'spell') {
+        for (let y = 0; y < AR_H; y++) for (let x = 0; x < AR_W; x++) out.push({ card: key, x, y });
+      } else {
+        for (const y of rows) for (let x = 0; x < AR_W; x++) {
+          if (arFree(s.units, s.towers, x, y, null)) out.push({ card: key, x, y });
+        }
+      }
+    }
+    return out;
+  },
+  apply(s, seat, act) {
+    if (!ARENA.legal(s, seat).some(m => JSON.stringify(m) === JSON.stringify(act))) return null;
+    let units = s.units.map(u => ({ ...u }));
+    const towers = s.towers.map(t => ({ ...t }));
+    const elixir = s.elixir.slice();
+    let nextId = s.nextId;
+    if (!act.pass) {
+      const card = AR_CARDS[act.card];
+      elixir[seat] -= card.cost;
+      if (card.kind === 'spell') {
+        units = units
+          .map(u => (arCheb(u, act) <= card.radius ? { ...u, hp: u.hp - card.dmg } : u))
+          .filter(u => u.hp > 0);
+      } else {
+        units.push({ id: nextId++, owner: seat, type: act.card, x: act.x, y: act.y, hp: card.hp });
+      }
+    }
+    arTick(units, towers);
+    const next = 1 - seat;
+    elixir[next] = Math.min(AR_MAX_ELIXIR, elixir[next] + 1);
+    const turnNo = s.turnNo + 1;
+    const kingDown = towers.some(t => t.kind === 'king' && t.hp <= 0);
+    const over = kingDown || turnNo >= AR_MAX_TURNS;
+    return { units, towers, elixir, turn: next, turnNo, nextId, over, last: act };
+  },
+  result(s) {
+    if (!s.over) return null;
+    const kingDead = o => s.towers.some(t => t.kind === 'king' && t.owner === o && t.hp <= 0);
+    const k0 = kingDead(0), k1 = kingDead(1);
+    if (k0 && k1) return { winner: 'draw' };
+    if (k0) return { winner: 1 };
+    if (k1) return { winner: 0 };
+    const sum = o => s.towers.filter(t => t.owner === o && t.hp > 0).reduce((a, t) => a + t.hp, 0);
+    const a = sum(0), b = sum(1);
+    if (a === b) return { winner: 'draw' };
+    return { winner: a > b ? 0 : 1 };
+  },
+  bot(s, seat) {
+    const L = ARENA.legal(s, seat);
+    const plays = L.filter(m => !m.pass);
+    if (plays.length && Math.random() < 0.8) return plays[Math.floor(Math.random() * plays.length)];
+    return { pass: true };
+  },
+  view(s) {
+    return {
+      units: s.units.map(u => ({ id: u.id, owner: u.owner, type: u.type, x: u.x, y: u.y, hp: u.hp })),
+      towers: s.towers.map(t => ({ id: t.id, owner: t.owner, kind: t.kind, x: t.x, y: t.y, hp: Math.max(0, t.hp), max: t.kind === 'king' ? 200 : 100 })),
+      elixir: s.elixir,
+      turn: s.turn,
+      turnNo: s.turnNo,
+      maxTurns: AR_MAX_TURNS,
+      last: s.last
+    };
+  }
+};
+
+const ENGINES = { rps: RPS, ttt: TTT, chess: CH, checkers: CK, mines: MINES, arena: ARENA };
+const GAME_NAMES = Object.keys(ENGINES);
+
+// =====================================================
+// Комнаты, рассылка состояний, бот, статистика
+// =====================================================
+// =====================================================
+// Комнаты, рассылка состояний, бот, статистика
+// =====================================================
+const BOT_USER = { id: -1, name: 'Бот' };
+const rooms = new Map();    // code -> room
+const sessions = new Map(); // ws -> { user, roomCode }
+
+function send(ws, msg) { if (ws && ws.readyState === 1) ws.send(JSON.stringify(msg)); }
+
+async function recordOutcome(room, res) {
+  const t = unix();
+  for (const p of room.players) {
+    if (p.bot) continue;
+    const outcome = res.winner === 'draw' ? 'draw' : (res.winner === p.seat ? 'win' : 'loss');
+    await q(`INSERT INTO users (id, name, last_seen) VALUES ($1, $2, $3)
+      ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name`, [p.user.id, p.user.name, t]);
+    await q('INSERT INTO results (game, player_id, outcome, played_at) VALUES ($1, $2, $3, $4)',
+      [room.game, p.user.id, outcome, t]);
+  }
+}
+
+function sendRoomInfo(room) {
+  const names = room.players.map(p => p.user.name);
+  for (const p of room.players) {
+    if (p.bot) continue;
+    send(p.ws, { type: 'room', code: room.code, game: room.game, seat: p.seat, waiting: room.players.length < 2, names });
+  }
+}
+
+function sendState(room) {
+  const eng = ENGINES[room.game];
+  const names = room.players.map(p => p.user.name);
+  const res = room.over ? eng.result(room.state) : null;
+  const humans = room.players.filter(p => !p.bot).length;
+  for (const p of room.players) {
+    if (p.bot) continue;
+    const outcome = res ? (res.winner === 'draw' ? 'draw' : (res.winner === p.seat ? 'win' : 'loss')) : null;
+    send(p.ws, {
+      type: 'state',
+      game: room.game,
+      seat: p.seat,
+      names,
+      view: eng.view(room.state, room.over),
+      legal: room.over ? [] : eng.legal(room.state, p.seat),
+      myTurn: !room.over && eng.current(room.state).includes(p.seat),
+      over: room.over,
+      outcome,
+      rematchVotes: room.rematch.size,
+      needed: humans
+    });
+  }
+}
+
+async function afterChange(room) {
+  const res = ENGINES[room.game].result(room.state);
+  if (res) {
+    room.over = true;
+    await recordOutcome(room, res).catch(e => console.error('recordOutcome', e));
+  }
+  sendState(room);
+  if (!res) scheduleBot(room);
+}
+
+function scheduleBot(room) {
+  if (!room.bot || room.over) return;
+  const eng = ENGINES[room.game];
+  if (!eng.current(room.state).includes(1)) return;
+  setTimeout(() => {
+    if (rooms.get(room.code) !== room || room.over) return;
+    if (!eng.current(room.state).includes(1)) return;
+    const mv = eng.bot(room.state, 1);
+    const ns = mv === undefined ? null : eng.apply(room.state, 1, mv);
+    if (!ns) return;
+    room.state = ns;
+    afterChange(room).catch(e => console.error('afterChange', e));
+  }, 600);
+}
+
+function startGame(room) {
+  sendRoomInfo(room);
+  sendState(room);
+  scheduleBot(room);
+}
+
+function leaveRoom(ws) {
+  const sess = sessions.get(ws);
+  if (!sess || !sess.roomCode) return;
+  const room = rooms.get(sess.roomCode);
+  sess.roomCode = null;
+  if (!room) return;
+  rooms.delete(room.code);
+  for (const p of room.players) if (!p.bot && p.ws !== ws) send(p.ws, { type: 'opponent_left' });
+}
+
+function handleRematch(room, seat) {
+  if (!room.over) return;
+  room.rematch.add(seat);
+  if (room.bot) room.rematch.add(1);
+  const humanSeats = room.players.filter(p => !p.bot).map(p => p.seat);
+  if (humanSeats.every(s => room.rematch.has(s))) {
+    room.state = ENGINES[room.game].init();
+    room.over = false;
+    room.rematch.clear();
+    startGame(room);
+  } else {
+    sendState(room);
+  }
+}
+
+async function handleMessage(ws, raw) {
+  let msg;
+  try { msg = JSON.parse(raw); } catch { return; }
+
+  if (msg.type === 'auth') {
+    const user = verifyInitData(msg.initData);
+    if (!user) return send(ws, { type: 'error', message: 'Не удалось подтвердить вход через Telegram' });
+    await q(`INSERT INTO users (id, name, last_seen) VALUES ($1, $2, $3)
+      ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name, last_seen = EXCLUDED.last_seen`,
+      [user.id, user.name, unix()]);
+    const row = await one('SELECT banned FROM users WHERE id = $1', [user.id]);
+    if (row && row.banned) return send(ws, { type: 'error', message: 'Доступ к играм закрыт администратором' });
+    sessions.set(ws, { user, roomCode: null });
+    return send(ws, { type: 'authed', user });
+  }
+
+  const sess = sessions.get(ws);
+  if (!sess) return send(ws, { type: 'error', message: 'Сначала войдите' });
+
+  if (msg.type === 'create_room' || msg.type === 'play_bot') {
+    if (!ENGINES[msg.game]) return;
+    leaveRoom(ws);
+    const code = crypto.randomBytes(3).toString('hex');
+    const withBot = msg.type === 'play_bot';
+    const room = {
+      code, game: msg.game, bot: withBot,
+      players: [{ ws, user: sess.user, seat: 0, bot: false }],
+      state: ENGINES[msg.game].init(), over: false, rematch: new Set()
+    };
+    if (withBot) room.players.push({ ws: null, user: BOT_USER, seat: 1, bot: true });
+    rooms.set(code, room);
+    sess.roomCode = code;
+    if (room.players.length === 2) startGame(room);
+    else sendRoomInfo(room);
+    return;
+  }
+
+  if (msg.type === 'join_room') {
+    const room = rooms.get(String(msg.code || '').toLowerCase());
+    if (!room || room.bot || room.players.length >= 2) return send(ws, { type: 'error', message: 'Комната не найдена или заполнена' });
+    leaveRoom(ws);
+    room.players.push({ ws, user: sess.user, seat: 1, bot: false });
+    sess.roomCode = room.code;
+    return startGame(room);
+  }
+
+  if (msg.type === 'leave') return leaveRoom(ws);
+
+  const room = rooms.get(sess.roomCode);
+  if (!room) return send(ws, { type: 'error', message: 'Вы не в комнате' });
+  const me = room.players.find(p => p.ws === ws);
+  if (!me) return;
+
+  if (msg.type === 'rematch') return handleRematch(room, me.seat);
+
+  if (msg.type === 'move') {
+    if (room.players.length < 2 || room.over) return;
+    const ns = ENGINES[room.game].apply(room.state, me.seat, msg.move);
+    if (!ns) return send(ws, { type: 'error', message: 'Этот ход сейчас недоступен' });
+    room.state = ns;
+    await afterChange(room);
+  }
+}
+
+// =====================================================
+// Админ-панель: вход по паролю, статистика, рассылка
+// =====================================================
+const readJson = req => new Promise(resolve => {
+  let body = '';
+  req.on('data', c => { body += c; if (body.length > 1e6) req.destroy(); });
+  req.on('end', () => { try { resolve(JSON.parse(body || '{}')); } catch { resolve(null); } });
+  req.on('error', () => resolve(null));
+});
+
+const sha = s => crypto.createHash('sha256').update(String(s)).digest();
+const passwordOk = p => typeof p === 'string' && crypto.timingSafeEqual(sha(p), sha(ADMIN_PASSWORD));
+
+async function runBroadcast(id, text, withButton) {
+  const targets = await q(`SELECT c.chat_id FROM chats c
+    LEFT JOIN users u ON u.id = c.user_id
+    WHERE c.blocked = 0 AND COALESCE(u.banned, 0) = 0`);
+  await q('UPDATE broadcasts SET status = $1, total = $2 WHERE id = $3', ['running', targets.length, id]);
+  let sent = 0, failed = 0;
+  for (const t of targets) {
+    const body = { chat_id: t.chat_id, text };
+    if (withButton) body.reply_markup = { inline_keyboard: [[{ text: '🎮 Играть', web_app: { url: APP_URL } }]] };
+    const send1 = () => tgApi('sendMessage', body).catch(() => null); // сетевой сбой не останавливает рассылку
+    let r = await send1();
+    if (r && !r.ok && r.parameters && r.parameters.retry_after) {
+      await sleep(r.parameters.retry_after * 1000);
+      r = await send1();
+    }
+    if (r && r.ok) sent++;
+    else {
+      failed++;
+      // пользователь заблокировал бота: больше не отправляем
+      if (r && r.error_code === 403) await q('UPDATE chats SET blocked = 1 WHERE chat_id = $1', [t.chat_id]);
+    }
+    if ((sent + failed) % 10 === 0) await q('UPDATE broadcasts SET sent = $1, failed = $2 WHERE id = $3', [sent, failed, id]);
+    await sleep(40); // Telegram допускает около 30 сообщений в секунду
+  }
+  await q('UPDATE broadcasts SET status = $1, sent = $2, failed = $3 WHERE id = $4', ['done', sent, failed, id]);
+}
+
+async function handleAdminApi(req, res, url) {
+  const reply = (code, obj) => { res.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8' }); res.end(JSON.stringify(obj)); };
+  if (!ADMIN_PASSWORD) return reply(503, { error: 'ADMIN_PASSWORD не задан в настройках Render' });
+  const route = url.pathname.slice('/admin/api/'.length);
+
+  if (req.method === 'POST' && route === 'login') {
+    const body = await readJson(req);
+    if (!body || !passwordOk(body.password)) return reply(401, { error: 'Неверный пароль' });
+    const token = crypto.randomBytes(24).toString('hex');
+    adminTokens.set(token, Date.now() + 12 * 3600 * 1000);
+    return reply(200, { token });
+  }
+
+  const token = (req.headers.authorization || '').replace('Bearer ', '');
+  const exp = adminTokens.get(token);
+  if (!exp || exp < Date.now()) return reply(401, { error: 'Войдите снова' });
+
+  const t = unix();
+
+  if (req.method === 'GET' && route === 'overview') {
+    const totals = await one(`
+      SELECT
+        (SELECT COUNT(*) FROM users) AS users,
+        (SELECT COUNT(*) FROM users WHERE last_seen > $1) AS "activeDay",
+        (SELECT COUNT(*) FROM chats WHERE blocked = 0) AS chats,
+        (SELECT COUNT(*) FROM chats WHERE blocked = 1) AS blocked,
+        (SELECT COUNT(*) FROM results) AS results,
+        (SELECT COUNT(*) FROM results WHERE outcome = 'win') AS wins,
+        (SELECT COUNT(*) FROM results WHERE outcome = 'loss') AS losses,
+        (SELECT COUNT(*) FROM results WHERE outcome = 'draw') AS draws`, [t - 86400]);
+    const byGame = await q(`
+      SELECT game, COUNT(*) AS total,
+        SUM(CASE WHEN outcome = 'win' THEN 1 ELSE 0 END) AS wins,
+        SUM(CASE WHEN outcome = 'loss' THEN 1 ELSE 0 END) AS losses,
+        SUM(CASE WHEN outcome = 'draw' THEN 1 ELSE 0 END) AS draws
+      FROM results GROUP BY game`);
+    return reply(200, { totals, byGame });
+  }
+
+  if (req.method === 'GET' && route === 'users') {
+    const rows = await q(`
+      SELECT u.id, u.name, u.last_seen,
+        COUNT(r.id) AS games,
+        SUM(CASE WHEN r.outcome = 'win' THEN 1 ELSE 0 END) AS wins,
+        SUM(CASE WHEN r.outcome = 'loss' THEN 1 ELSE 0 END) AS losses,
+        SUM(CASE WHEN r.outcome = 'draw' THEN 1 ELSE 0 END) AS draws,
+        COALESCE(c.blocked, 0) AS blocked,
+        u.banned AS banned,
+        CASE WHEN c.user_id IS NULL THEN 0 ELSE 1 END AS "hasChat"
+      FROM users u
+      LEFT JOIN results r ON r.player_id = u.id
+      LEFT JOIN chats c ON c.user_id = u.id
+      GROUP BY u.id, u.name, u.last_seen, u.banned, c.user_id, c.blocked
+      ORDER BY u.last_seen DESC NULLS LAST LIMIT 500`);
+    return reply(200, rows);
+  }
+
+  if (req.method === 'GET' && route === 'recent') {
+    const rows = await q(`
+      SELECT r.game, r.outcome, r.played_at, u.name FROM results r
+      JOIN users u ON u.id = r.player_id ORDER BY r.id DESC LIMIT 100`);
+    return reply(200, rows);
+  }
+
+  if (req.method === 'GET' && route === 'broadcasts') {
+    return reply(200, await q('SELECT * FROM broadcasts ORDER BY id DESC LIMIT 50'));
+  }
+
+  if (req.method === 'POST' && route === 'broadcast') {
+    const body = await readJson(req);
+    const text = body && typeof body.text === 'string' ? body.text.trim() : '';
+    if (!text || text.length > 4000) return reply(400, { error: 'Текст от 1 до 4000 символов' });
+    if (!BOT_TOKEN) return reply(400, { error: 'BOT_TOKEN не задан: рассылка недоступна' });
+    const withButton = body.withButton ? 1 : 0;
+    const when = Number(body.scheduledAt);
+    if (Number.isFinite(when) && when > t + 30) {
+      const planned = await one('INSERT INTO broadcasts (created_at, text, with_button, status, scheduled_at) VALUES ($1, $2, $3, $4, $5) RETURNING id',
+        [t, text, withButton, 'scheduled', Math.floor(when)]);
+      return reply(200, { id: planned.id, scheduled: true });
+    }
+    const row = await one('INSERT INTO broadcasts (created_at, text, with_button, status) VALUES ($1, $2, $3, $4) RETURNING id',
+      [t, text, withButton, 'queued']);
+    runBroadcast(row.id, text, !!withButton).catch(e => console.error('broadcast', e));
+    return reply(200, { id: row.id });
+  }
+
+  if (req.method === 'POST' && route === 'message') {
+    const body = await readJson(req);
+    const userId = Number(body && body.userId);
+    const text = body && typeof body.text === 'string' ? body.text.trim() : '';
+    if (!Number.isFinite(userId) || !text || text.length > 4000) return reply(400, { error: 'Нужны ID игрока и текст до 4000 символов' });
+    if (!BOT_TOKEN) return reply(400, { error: 'BOT_TOKEN не задан' });
+    const chat = await one('SELECT chat_id, blocked FROM chats WHERE user_id = $1', [userId]);
+    if (!chat) return reply(404, { error: 'Игрок ещё не писал боту, личное сообщение невозможно' });
+    if (chat.blocked) return reply(409, { error: 'Игрок заблокировал бота' });
+    const r = await tgApi('sendMessage', { chat_id: chat.chat_id, text }).catch(() => null);
+    if (r && r.ok) return reply(200, { ok: true });
+    if (r && r.error_code === 403) {
+      await q('UPDATE chats SET blocked = 1 WHERE user_id = $1', [userId]);
+      return reply(409, { error: 'Игрок заблокировал бота' });
+    }
+    return reply(502, { error: 'Telegram не принял сообщение: ' + (r && r.description ? r.description : 'сетевая ошибка') });
+  }
+
+  if (req.method === 'POST' && route === 'cancel') {
+    const body = await readJson(req);
+    const id = Number(body && body.id);
+    const r = await q("UPDATE broadcasts SET status = 'cancelled' WHERE id = $1 AND status = 'scheduled' RETURNING id", [id]);
+    if (!r.length) return reply(404, { error: 'Рассылка уже не запланирована' });
+    return reply(200, { ok: true });
+  }
+
+  if (req.method === 'POST' && route === 'ban') {
+    const body = await readJson(req);
+    const id = Number(body && body.id);
+    const banned = body && body.banned ? 1 : 0;
+    if (!Number.isFinite(id)) return reply(400, { error: 'Нет ID пользователя' });
+    const r = await q('UPDATE users SET banned = $1 WHERE id = $2 RETURNING id', [banned, id]);
+    if (!r.length) return reply(404, { error: 'Пользователь не найден' });
+    if (banned) {
+      // закрываем уже открытые сессии этого пользователя
+      for (const [sws, sess] of sessions) {
+        if (sess.user && sess.user.id === id) {
+          send(sws, { type: 'error', message: 'Доступ к играм закрыт администратором' });
+          leaveRoom(sws);
+          sws.close();
+        }
+      }
+    }
+    return reply(200, { ok: true, banned: !!banned });
+  }
+
+  return reply(404, { error: 'Нет такого раздела' });
+}
+
+const wss = new WebSocketServer({ server, path: '/ws' });
+wss.on('connection', ws => {
+  ws.on('message', raw => handleMessage(ws, raw.toString()).catch(e => console.error('message', e)));
+  ws.on('close', () => { leaveRoom(ws); sessions.delete(ws); });
+});
+
+async function runScheduled() {
+  const due = await q("SELECT id, text, with_button FROM broadcasts WHERE status = 'scheduled' AND scheduled_at <= $1", [unix()]);
+  for (const b of due) {
+    // забираем рассылку, чтобы она не ушла дважды
+    const claimed = await one("UPDATE broadcasts SET status = 'queued' WHERE id = $1 AND status = 'scheduled' RETURNING id", [b.id]);
+    if (claimed) runBroadcast(b.id, b.text, !!b.with_button).catch(e => console.error('scheduled broadcast', e));
+  }
+}
+
+initDb()
+  .then(() => {
+    setInterval(() => runScheduled().catch(e => console.error('scheduler', e)), 30000);
+    server.listen(PORT, () => {
+      console.log(`Server on port ${PORT}`);
+      if (BOT_TOKEN) {
+        tgApi('setWebhook', { url: APP_URL + WEBHOOK_PATH, allowed_updates: ['message'] })
+          .then(r => console.log('setWebhook:', JSON.stringify(r)))
+          .catch(e => console.error('setWebhook error', e));
+      }
+    });
+  })
+  .catch(e => { console.error('Не удалось подготовить базу данных:', e); process.exit(1); });

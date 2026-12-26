@@ -20,6 +20,7 @@ const adminTokens = new Map(); // token -> время окончания
 const START_TEXT = `Привет! 👋 Добро пожаловать в Мини-игры.
 
 💣 Сапёр вдвоём — главная игра
+💰 Монополия — 2–4 игрока или бот
 🪨 Камень-ножницы-бумага
 ❌ Крестики-нолики
 ♞ Шахматы
@@ -28,7 +29,7 @@ const START_TEXT = `Привет! 👋 Добро пожаловать в Мин
 Нажмите «Играть», создайте партию с ботом или комнату для друга.
 
 👨‍💻 Автор: @SDam1iG
-📅 Версия: 1.2
+📅 Версия: 1.3
 💬 Есть идея или нашли ошибку? Напишите автору.`;
 
 if (!DATABASE_URL) {
@@ -799,7 +800,360 @@ const ARENA = {
   }
 };
 
-const ENGINES = { rps: RPS, ttt: TTT, chess: CH, checkers: CK, mines: MINES, arena: ARENA };
+// ---- Монополия: 2–4 игрока, кольцо из 24 клеток, бот вместо любого игрока ----
+const MON_SIZE = 24;
+const MON_CASH = 1500;
+const MON_SALARY = 100;
+const MON_JAIL = 7;
+const MON_MAX_TURNS = 90;
+const MON_RAIL_RENT = 50;
+const MON_GROUPS = { A: 'bg', B: 'pink', C: 'orange', D: 'green', E: 'violet' };
+const MON_TILES = [
+  { t: 'start', name: 'Старт' },
+  { t: 'prop', name: 'Сосновая', group: 'A', price: 60, rent: 70 },
+  { t: 'chance', name: 'Шанс' },
+  { t: 'prop', name: 'Берёзовая', group: 'A', price: 60, rent: 80 },
+  { t: 'tax', name: 'Налог', amount: 100 },
+  { t: 'rail', name: 'Вокзал Север', group: 'rail', price: 200 },
+  { t: 'prop', name: 'Речная', group: 'B', price: 100, rent: 120 },
+  { t: 'jail', name: 'Тюрьма' },
+  { t: 'prop', name: 'Кленовая', group: 'B', price: 100, rent: 130 },
+  { t: 'chance', name: 'Шанс' },
+  { t: 'prop', name: 'Дубовая', group: 'C', price: 120, rent: 150 },
+  { t: 'util', name: 'Электро', group: 'util', price: 150 },
+  { t: 'rest', name: 'Парковка' },
+  { t: 'prop', name: 'Липовая', group: 'C', price: 140, rent: 170 },
+  { t: 'chance', name: 'Шанс' },
+  { t: 'rail', name: 'Вокзал Юг', group: 'rail', price: 200 },
+  { t: 'prop', name: 'Садовая', group: 'D', price: 160, rent: 190 },
+  { t: 'tax', name: 'Налог', amount: 150 },
+  { t: 'gojail', name: 'В тюрьму' },
+  { t: 'prop', name: 'Рябиновая', group: 'D', price: 180, rent: 210 },
+  { t: 'chance', name: 'Шанс' },
+  { t: 'util', name: 'Водоканал', group: 'util', price: 150 },
+  { t: 'prop', name: 'Парковая', group: 'E', price: 200, rent: 240 },
+  { t: 'prop', name: 'Земляничная', group: 'E', price: 220, rent: 260 }
+];
+
+const MON_CHANCES = [
+  { text: 'Дивиденды по акциям', money: 100 },
+  { text: 'Штраф за парковку', money: -75 },
+  { text: 'Ремонт крыши', money: -50 },
+  { text: 'Наследство от тётушки', money: 200 },
+  { text: 'Выигрыш в лотерею', money: 150 },
+  { text: 'Долги за коммуналку', money: -120 },
+  { text: 'Попутка до Старта', move: 0 },
+  { text: 'Полиция: в тюрьму', jail: true }
+];
+
+const monClone = s => JSON.parse(JSON.stringify(s));
+const monBuyable = t => t.price != null;
+const monAlive = s => s.players.filter(p => p.alive);
+
+function monLog(s, text, seat) {
+  s.log.push({ t: text, s: seat == null ? null : seat });
+  if (s.log.length > 24) s.log.shift();
+}
+
+function monAdd(s, p, amount, why) {
+  p.money += amount;
+  if (why) monLog(s, (amount >= 0 ? '+' : '') + amount + ' ₽: ' + why, p.seat);
+}
+
+// Платёж игрока: сначала банку (to = null), затем другому игроку. Нехватка — банкротство.
+function monPay(s, from, amount, to, why) {
+  const pay = Math.max(0, Math.min(from.money, amount));
+  from.money -= pay;
+  if (to != null) s.players[to].money += pay;
+  monLog(s, (to != null ? 'Платит ' + pay + ' ₽ игроку ' + (to + 1) : 'Платит ' + pay + ' ₽ банку') +
+    (why ? ' — ' + why : ''), from.seat);
+  if (pay < amount) monBankrupt(s, from);
+  return pay;
+}
+
+function monBankrupt(s, p) {
+  if (!p.alive) return;
+  p.alive = false;
+  p.money = 0;
+  for (let i = 0; i < MON_SIZE; i++) if (s.owned[i] === p.seat) s.owned[i] = null;
+  monLog(s, 'Банкрот: игрок ' + (p.seat + 1) + ' выбывает', p.seat);
+  if (monAlive(s).length <= 1) monEndBankrupt(s);
+}
+
+function monEndBankrupt(s) {
+  if (s.over) return;
+  const left = monAlive(s);
+  s.over = true;
+  s.phase = 'over';
+  s.reason = 'bankrupt';
+  s.winner = left.length ? left[0].seat : 'draw';
+  monLog(s, 'Игра окончена: ' + (left.length ? 'победа игрока ' + (left[0].seat + 1) : 'ничья'));
+}
+
+function monEndLimit(s) {
+  if (s.over) return;
+  const left = monAlive(s).slice().sort((a, b) => b.money - a.money);
+  s.over = true;
+  s.phase = 'over';
+  s.reason = 'limit';
+  if (left.length > 1 && left[0].money === left[1].money) {
+    s.winner = 'draw';
+    monLog(s, 'Лимит ходов: ничья по деньгам');
+  } else {
+    s.winner = left[0].seat;
+    monLog(s, 'Лимит ходов: побеждает игрок ' + (left[0].seat + 1) + ' по деньгам');
+  }
+}
+
+function monGroupCount(s, seat, group) {
+  let n = 0;
+  MON_TILES.forEach((t, i) => { if (t.group === group && s.owned[i] === seat) n++; });
+  return n;
+}
+
+function monRent(s, i, diceSum) {
+  const tile = MON_TILES[i];
+  const owner = s.owned[i];
+  if (owner == null || !monBuyable(tile)) return 0;
+  if (tile.t === 'rail') return MON_RAIL_RENT * Math.max(1, monGroupCount(s, owner, 'rail'));
+  if (tile.t === 'util') {
+    const n = monGroupCount(s, owner, 'util');
+    return (n >= 2 ? 20 : 8) * Math.max(2, diceSum);
+  }
+  const full = MON_TILES.filter(t => t.group === tile.group).length === monGroupCount(s, owner, tile.group);
+  return full ? tile.rent * 2 : tile.rent;
+}
+
+function monChance(s, p) {
+  const c = MON_CHANCES[Math.floor(Math.random() * MON_CHANCES.length)];
+  monLog(s, 'Шанс: ' + c.text, p.seat);
+  if (c.jail) {
+    p.pos = MON_JAIL;
+    p.jail = 1;
+    return;
+  }
+  if (c.move != null) {
+    p.pos = c.move;
+    s.landed = c.move;
+    monAdd(s, p, MON_SALARY, 'возврат на Старт');
+    return;
+  }
+  if (c.money > 0) monAdd(s, p, c.money, c.text);
+  else monPay(s, p, -c.money, null, c.text);
+}
+
+// Что происходит на клетке. Возвращает true, если ход переходит в фазу покупки.
+function monLand(s, p, i, diceSum) {
+  const tile = MON_TILES[i];
+  s.landed = i;
+  if (tile.t === 'start') {
+    monAdd(s, p, MON_SALARY, 'остановился на Старте');
+  } else if (tile.t === 'tax') {
+    monPay(s, p, tile.amount, null, 'налог');
+  } else if (tile.t === 'chance') {
+    monChance(s, p);
+  } else if (tile.t === 'gojail') {
+    p.pos = MON_JAIL;
+    p.jail = 1;
+    s.landed = MON_JAIL;
+    monLog(s, 'Отправляется в тюрьму', p.seat);
+  } else if (monBuyable(tile)) {
+    const owner = s.owned[i];
+    if (owner == null) {
+      if (p.money >= tile.price) {
+        s.phase = 'buy';
+        monLog(s, 'Может купить «' + tile.name + '» за ' + tile.price + ' ₽', p.seat);
+        return true;
+      }
+      monLog(s, 'Не хватает денег на «' + tile.name + '»', p.seat);
+    } else if (owner === p.seat) {
+      monLog(s, 'Своя недвижимость: «' + tile.name + '»', p.seat);
+    } else {
+      const rent = monRent(s, i, diceSum);
+      monPay(s, p, rent, owner, 'аренда «' + tile.name + '»');
+    }
+  }
+  return false;
+}
+
+function monStartTurn(s) {
+  const p = s.players[s.turn];
+  s.landed = null;
+  s.phase = p.jail > 0 ? 'jail' : 'roll';
+  if (s.phase === 'jail') monLog(s, 'Пропускает ход: в тюрьме', p.seat);
+}
+
+function monFinishTurn(s, p, noExtra) {
+  if (s.over) return;
+  s.turns++;
+  if (monAlive(s).length <= 1) return monEndBankrupt(s);
+  if (s.turns >= MON_MAX_TURNS) return monEndLimit(s);
+  const dbl = s.dice[0] === s.dice[1] && s.dice[0] > 0;
+  if (!noExtra && dbl && p.alive && p.jail === 0) {
+    s.phase = 'roll';
+    s.landed = null;
+    monLog(s, 'Дубль — бросает ещё раз', p.seat);
+    return;
+  }
+  s.doubles = 0;
+  let seat = p.seat;
+  for (let k = 0; k < s.players.length; k++) {
+    seat = (seat + 1) % s.players.length;
+    if (s.players[seat].alive) break;
+  }
+  s.turn = seat;
+  monStartTurn(s);
+}
+
+const MON = {
+  init(n = 2) {
+    const count = Math.max(2, Math.min(4, n | 0 || 2));
+    const players = [];
+    for (let i = 0; i < count; i++) players.push({ seat: i, money: MON_CASH, pos: 0, jail: 0, alive: true });
+    return {
+      players,
+      owned: Array(MON_SIZE).fill(null),
+      turn: 0, phase: 'roll', dice: [0, 0], doubles: 0,
+      landed: null, turns: 0, over: false, winner: null, reason: null,
+      log: [{ t: 'Игра началась: игроков — ' + count + '. У каждого ' + MON_CASH + ' ₽', s: null }]
+    };
+  },
+
+  current: s => (s.over ? [] : [s.turn]),
+
+  legal(s, seat) {
+    if (s.over || s.turn !== seat) return [];
+    const p = s.players[seat];
+    if (!p || !p.alive) return [];
+    if (s.phase === 'buy') {
+      const tile = MON_TILES[s.landed];
+      const out = [{ pass: true }];
+      if (tile && monBuyable(tile) && p.money >= tile.price) out.unshift({ buy: true });
+      return out;
+    }
+    if (s.phase === 'jail') return [{ pass: true }];
+    return [{ roll: true }];
+  },
+
+  apply(state, seat, mv) {
+    if (!mv || typeof mv !== 'object') return null;
+    if (!MON.legal(state, seat).length) return null;
+    const s = monClone(state);
+    const p = s.players[seat];
+
+    if (mv.roll) {
+      if (s.phase !== 'roll') return null;
+      const d1 = 1 + Math.floor(Math.random() * 6);
+      const d2 = 1 + Math.floor(Math.random() * 6);
+      s.dice = [d1, d2];
+      const sum = d1 + d2;
+      s.doubles = d1 === d2 ? s.doubles + 1 : 0;
+      monLog(s, 'Бросок: ' + d1 + ' + ' + d2 + ' = ' + sum, seat);
+      if (s.doubles >= 3) {
+        p.pos = MON_JAIL;
+        p.jail = 1;
+        s.landed = MON_JAIL;
+        monLog(s, 'Три дубля подряд — в тюрьму', seat);
+        monFinishTurn(s, p, true);
+        return s;
+      }
+      const from = p.pos;
+      p.pos = (p.pos + sum) % MON_SIZE;
+      if (p.pos < from) monAdd(s, p, MON_SALARY, 'прошёл Старт');
+      monLand(s, p, p.pos, sum);
+      if (!s.over && s.phase !== 'buy') monFinishTurn(s, p);
+      return s;
+    }
+
+    if (mv.buy) {
+      if (s.phase !== 'buy') return null;
+      const tile = MON_TILES[s.landed];
+      if (!monBuyable(tile) || p.money < tile.price) return null;
+      p.money -= tile.price;
+      s.owned[s.landed] = seat;
+      monLog(s, 'Купил «' + tile.name + '» за ' + tile.price + ' ₽', seat);
+      s.phase = s.phase === 'buy' ? 'roll' : s.phase;
+      monFinishTurn(s, p);
+      return s;
+    }
+
+    if (mv.pass) {
+      if (s.phase === 'buy') {
+        monLog(s, 'Отказался от покупки «' + MON_TILES[s.landed].name + '»', seat);
+        monFinishTurn(s, p);
+        return s;
+      }
+      if (s.phase === 'jail') {
+        p.jail = Math.max(0, p.jail - 1);
+        monLog(s, 'Пропустил ход', seat);
+        s.dice = [0, 0];
+        monFinishTurn(s, p, true);
+        return s;
+      }
+      return null;
+    }
+
+    return null;
+  },
+
+  result(s) {
+    if (!s.over) return null;
+    return { winner: s.winner, reason: s.reason };
+  },
+
+  bot(s, seat) {
+    if (!MON.legal(s, seat).length) return undefined;
+    const p = s.players[seat];
+    if (s.phase === 'buy') {
+      const tile = MON_TILES[s.landed];
+      const group = MON_TILES.filter(t => t.group === tile.group).length;
+      const own = monGroupCount(s, seat, tile.group);
+      const completes = group > 1 && own === group - 1;
+      const spare = p.money - tile.price;
+      if (spare >= 120 || (completes && spare >= 0)) return { buy: true };
+      return { pass: true };
+    }
+    if (s.phase === 'jail') return { pass: true };
+    return { roll: true };
+  },
+
+  // Игрок вышел из игры: выбывает, его недвижимость освобождается
+  drop(state, seat) {
+    const s = monClone(state);
+    const p = s.players[seat];
+    if (!p || !p.alive) return s;
+    p.alive = false;
+    p.money = 0;
+    for (let i = 0; i < MON_SIZE; i++) if (s.owned[i] === seat) s.owned[i] = null;
+    monLog(s, 'Игрок ' + (seat + 1) + ' вышел из игры', seat);
+    if (monAlive(s).length <= 1) { monEndBankrupt(s); return s; }
+    if (s.turn === seat) monFinishTurn(s, p, true);
+    return s;
+  },
+
+  view(s) {
+    const props = seat => s.owned.map((o, i) => (o === seat ? i : -1)).filter(i => i >= 0);
+    return {
+      players: s.players.map(p => ({
+        seat: p.seat, money: p.money, pos: p.pos, jail: p.jail, alive: p.alive, props: props(p.seat)
+      })),
+      tiles: MON_TILES.map((t, i) => ({
+        i, name: t.name, type: t.t, group: t.group || null,
+        price: t.price || 0, rent: t.rent || 0, amount: t.amount || 0, owner: s.owned[i]
+      })),
+      turn: s.turn, phase: s.phase, dice: s.dice, landed: s.landed,
+      turns: s.turns, maxTurns: MON_MAX_TURNS,
+      groups: MON_GROUPS,
+      log: s.log.slice(-8)
+    };
+  }
+};
+
+const ENGINES = { rps: RPS, ttt: TTT, chess: CH, checkers: CK, mines: MINES, arena: ARENA, monopoly: MON };
+// Сколько игроков помещается в комнату (у монополии — до четырёх)
+const MAX_SEATS = { monopoly: 4 };
+const maxSeats = game => MAX_SEATS[game] || 2;
+const BOTS_IN_GAME = 3; // «С ботом» в монополии: человек + три бота
 const GAME_NAMES = Object.keys(ENGINES);
 
 // =====================================================
@@ -809,6 +1163,9 @@ const GAME_NAMES = Object.keys(ENGINES);
 // Комнаты, рассылка состояний, бот, статистика
 // =====================================================
 const BOT_USER = { id: -1, name: 'Бот' };
+const BOT_NAMES = ['Бот Аня', 'Бот Марк', 'Бот Лиза'];
+// за одним столом боты должны различаться по имени
+const botUser = i => ({ id: BOT_USER.id, name: BOT_NAMES[i % BOT_NAMES.length] });
 const rooms = new Map();    // code -> room
 const sessions = new Map(); // ws -> { user, roomCode }
 
@@ -828,9 +1185,14 @@ async function recordOutcome(room, res) {
 
 function sendRoomInfo(room) {
   const names = room.players.map(p => p.user.name);
+  const seats = room.players.map(p => ({ seat: p.seat, name: p.user.name, bot: !!p.bot }));
   for (const p of room.players) {
     if (p.bot) continue;
-    send(p.ws, { type: 'room', code: room.code, game: room.game, seat: p.seat, waiting: room.players.length < 2, names });
+    send(p.ws, {
+      type: 'room', code: room.code, game: room.game, seat: p.seat,
+      waiting: !room.started, names, seats,
+      max: maxSeats(room.game), started: !!room.started, host: room.players[0] ? room.players[0].seat : 0
+    });
   }
 }
 
@@ -847,6 +1209,7 @@ function sendState(room) {
       game: room.game,
       seat: p.seat,
       names,
+      seats: room.players.map(pl => ({ seat: pl.seat, name: pl.user.name, bot: !!pl.bot })),
       view: eng.view(room.state, room.over),
       legal: room.over ? [] : eng.legal(room.state, p.seat),
       myTurn: !room.over && eng.current(room.state).includes(p.seat),
@@ -872,19 +1235,28 @@ async function afterChange(room) {
 function scheduleBot(room) {
   if (!room.bot || room.over) return;
   const eng = ENGINES[room.game];
-  if (!eng.current(room.state).includes(1)) return;
+  const cur = eng.current(room.state);
+  if (cur.length !== 1) return;
+  const seat = cur[0];
+  const player = room.players.find(p => p.seat === seat);
+  if (!player || !player.bot) return;
   setTimeout(() => {
     if (rooms.get(room.code) !== room || room.over) return;
-    if (!eng.current(room.state).includes(1)) return;
-    const mv = eng.bot(room.state, 1);
-    const ns = mv === undefined ? null : eng.apply(room.state, 1, mv);
+    if (!eng.current(room.state).includes(seat)) return;
+    const mv = eng.bot(room.state, seat);
+    if (mv === undefined) return;
+    const ns = eng.apply(room.state, seat, mv);
     if (!ns) return;
     room.state = ns;
     afterChange(room).catch(e => console.error('afterChange', e));
-  }, 600);
+  }, 700);
 }
 
 function startGame(room) {
+  room.state = ENGINES[room.game].init(room.players.length);
+  room.over = false;
+  room.rematch.clear();
+  room.started = true;
   sendRoomInfo(room);
   sendState(room);
   scheduleBot(room);
@@ -896,6 +1268,21 @@ function leaveRoom(ws) {
   const room = rooms.get(sess.roomCode);
   sess.roomCode = null;
   if (!room) return;
+  const me = room.players.find(p => p.ws === ws);
+  // Монополия: за столом до четырёх игроков, поэтому партия продолжается без вышедшего
+  const others = me ? room.players.filter(p => p !== me) : room.players;
+  const keepGoing = room.started && room.game === 'monopoly' && !room.over && me &&
+    others.length >= 2 && others.some(p => !p.bot);
+  if (keepGoing) {
+    room.players = room.players.filter(p => p !== me);
+    room.rematch.delete(me.seat);
+    room.state = ENGINES.monopoly.drop(room.state, me.seat);
+    const res = ENGINES.monopoly.result(room.state);
+    if (res) room.over = true;
+    sendRoomInfo(room);
+    afterChange(room).catch(e => console.error('afterChange', e));
+    return;
+  }
   rooms.delete(room.code);
   for (const p of room.players) if (!p.bot && p.ws !== ws) send(p.ws, { type: 'opponent_left' });
 }
@@ -903,10 +1290,10 @@ function leaveRoom(ws) {
 function handleRematch(room, seat) {
   if (!room.over) return;
   room.rematch.add(seat);
-  if (room.bot) room.rematch.add(1);
+  for (const p of room.players) if (p.bot) room.rematch.add(p.seat);
   const humanSeats = room.players.filter(p => !p.bot).map(p => p.seat);
   if (humanSeats.every(s => room.rematch.has(s))) {
-    room.state = ENGINES[room.game].init();
+    room.state = ENGINES[room.game].init(room.players.length);
     room.over = false;
     room.rematch.clear();
     startGame(room);
@@ -940,24 +1327,30 @@ async function handleMessage(ws, raw) {
     const code = crypto.randomBytes(3).toString('hex');
     const withBot = msg.type === 'play_bot';
     const room = {
-      code, game: msg.game, bot: withBot,
+      code, game: msg.game, bot: withBot, solo: withBot,
       players: [{ ws, user: sess.user, seat: 0, bot: false }],
-      state: ENGINES[msg.game].init(), over: false, rematch: new Set()
+      state: ENGINES[msg.game].init(1), over: false, rematch: new Set(), started: false
     };
-    if (withBot) room.players.push({ ws: null, user: BOT_USER, seat: 1, bot: true });
+    // В монополии «с ботом» — полный стол: человек и три бота, в остальных играх один бот
+    const bots = withBot ? (msg.game === 'monopoly' ? Math.min(BOTS_IN_GAME, maxSeats(msg.game) - 1) : 1) : 0;
+    for (let i = 1; i <= bots; i++) room.players.push({ ws: null, user: botUser(i - 1), seat: i, bot: true });
     rooms.set(code, room);
     sess.roomCode = code;
-    if (room.players.length === 2) startGame(room);
+    if (withBot) startGame(room);
     else sendRoomInfo(room);
     return;
   }
 
   if (msg.type === 'join_room') {
     const room = rooms.get(String(msg.code || '').toLowerCase());
-    if (!room || room.bot || room.players.length >= 2) return send(ws, { type: 'error', message: 'Комната не найдена или заполнена' });
+    if (!room || room.solo || room.started || room.players.length >= maxSeats(room.game)) {
+      return send(ws, { type: 'error', message: 'Комната не найдена или заполнена' });
+    }
     leaveRoom(ws);
-    room.players.push({ ws, user: sess.user, seat: 1, bot: false });
+    room.players.push({ ws, user: sess.user, seat: room.players.length, bot: false });
     sess.roomCode = room.code;
+    // в монополии создатель сам нажимает «Начать игру», чтобы собрать до четырёх человек
+    if (room.game === 'monopoly') return sendRoomInfo(room);
     return startGame(room);
   }
 
@@ -969,6 +1362,25 @@ async function handleMessage(ws, raw) {
   if (!me) return;
 
   if (msg.type === 'rematch') return handleRematch(room, me.seat);
+
+  if (msg.type === 'add_bot') {
+    if (room.game !== 'monopoly') return;
+    if (room.started) return send(ws, { type: 'error', message: 'Партия уже началась' });
+    if (me.seat !== room.players[0].seat) return send(ws, { type: 'error', message: 'Место добивает создатель комнаты' });
+    const max = maxSeats(room.game);
+    if (room.players.length >= max) return send(ws, { type: 'error', message: 'Свободных мест нет' });
+    const seat = room.players.length;
+    room.players.push({ ws: null, user: botUser(seat - 1), seat, bot: true });
+    room.bot = true;
+    return sendRoomInfo(room);
+  }
+
+  if (msg.type === 'start_game') {
+    if (room.started) return;
+    if (me.seat !== room.players[0].seat) return send(ws, { type: 'error', message: 'Игру начинает создатель комнаты' });
+    if (room.players.length < 2) return send(ws, { type: 'error', message: 'Нужен хотя бы один соперник — позовите друга по коду' });
+    return startGame(room);
+  }
 
   if (msg.type === 'move') {
     if (room.players.length < 2 || room.over) return;

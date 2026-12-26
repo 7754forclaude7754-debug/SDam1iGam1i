@@ -51,6 +51,8 @@
   --n5: #8A4B2E; --n6: #2E7A7A; --n7: #6B4F2E; --n8: #444444;
   --sq-light: var(--surface);
   --sq-dark: var(--primary-container);
+  --pl0: #7D6BA6; --pl1: #9A6F5E; --pl2: #4E8A5A; --pl3: #3A6EA5;
+  --g-a: #6BA8C9; --g-b: #C97FB0; --g-c: #D08A4E; --g-d: #6AA35A; --g-e: #8A7BC8;
 }
 :root[data-theme="dark"] {
   --primary: #B9A8DE;
@@ -80,6 +82,8 @@
   --tint-own: rgba(185, 168, 222, .24);
   --sq-light: var(--surface-highest);
   --sq-dark: var(--primary-container);
+  --pl0: #B9A8DE; --pl1: #D6AE9F; --pl2: #8FCF9B; --pl3: #9FC3E8;
+  --g-a: #8FC7E0; --g-b: #E3A6CB; --g-c: #EBAF76; --g-d: #97C988; --g-e: #B0A2EA;
 }
 html, body { min-height: 100%; overflow-x: clip; }
 body {
@@ -146,6 +150,8 @@ h3 { margin: 10px 0 4px; font-size: 15px; font-weight: 700; }
 }
 .gicon .m3i { width: 34px; height: 34px; vertical-align: 0; }
 .gcard.mines .gicon { --tile-bg: var(--primary); --tile-fg: var(--on-primary); }
+.gcard.mono { background: var(--primary-container); color: var(--on-primary-container); }
+.gcard.mono .gicon { --tile-bg: var(--tertiary); --tile-fg: var(--on-tertiary); }
 .gcard.arena .gicon { --tile-bg: var(--tertiary); --tile-fg: var(--on-tertiary); }
 .gcard.rps .gicon { --tile-bg: var(--primary); --tile-fg: var(--on-primary); }
 .gcard.ttt .gicon { --tile-bg: var(--tertiary); --tile-fg: var(--on-tertiary); }
@@ -309,6 +315,87 @@ h3 { margin: 10px 0 4px; font-size: 15px; font-weight: 700; }
 .fc.unit.p1 .hp { background: var(--tertiary); }
 .fc .hp { position: absolute; bottom: 0; right: 0; font-size: 9px; font-weight: 700; color: var(--white); background: var(--shade-strong); border-radius: 6px; padding: 0 3px; line-height: 1.3; }
 .fc:disabled { cursor: default; }
+
+/* ---- Монополия ---- */
+.moPlayers { display: grid; grid-template-columns: repeat(auto-fit, minmax(132px, 1fr)); gap: 8px; margin-bottom: 10px; text-align: left; }
+.moChip { display: flex; flex-direction: column; gap: 3px; padding: 8px 10px; border-radius: 18px; background: var(--surface); min-width: 0;
+  transition: box-shadow .35s var(--emph), background-color .3s var(--emph), transform .35s var(--spring); }
+.moChip.cur { background: var(--primary-container); color: var(--on-primary-container); box-shadow: inset 0 0 0 2px var(--primary); }
+.moChip.dead { opacity: .45; }
+.moCTop { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.moDot { width: 11px; height: 11px; border-radius: 50%; flex: none; background: var(--pc, var(--primary)); box-shadow: 0 0 0 2px var(--surface); }
+.moPName { font-size: 13px; font-weight: 700; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.moPMoney { margin-left: auto; flex: none; font-size: 12px; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.moCSub { font-size: 11px; color: var(--on-surface-variant); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.moChip.cur .moCSub { color: inherit; opacity: .8; }
+
+.moBoard { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); grid-template-rows: repeat(7, minmax(0, 1fr));
+  gap: 3px; aspect-ratio: 1 / 1; max-width: 470px; margin: 0 auto; }
+.moTile { position: relative; display: grid; grid-template-rows: 5px minmax(0, 1fr); border-radius: 8px; background: var(--surface);
+  overflow: hidden; color: var(--on-surface); transition: transform .3s var(--spring), box-shadow .3s var(--emph); }
+.moTile .moBar { background: var(--g, var(--surface-highest)); }
+.moTile .moBody { padding: 2px 2px 2px; display: flex; flex-direction: column; align-items: center; gap: 0; min-height: 0; }
+.moTile .moTName { font-size: clamp(6px, 1.75vw, 9px); font-weight: 700; line-height: 1.06; text-align: center; overflow-wrap: anywhere; hyphens: auto; }
+.moTile .moTFoot { margin-top: auto; display: flex; align-items: center; justify-content: space-between; gap: 2px; width: 100%; }
+.moTile .moTPrice { font-size: clamp(5px, 1.45vw, 7px); opacity: .65; font-variant-numeric: tabular-nums; line-height: 1; min-width: 0; overflow: hidden; }
+.moTile .moTPlayers { display: flex; gap: 1px; flex: none; }
+.moTile .moTPlayers i { width: 4.6px; height: 4.6px; border-radius: 50%; background: var(--pc, var(--primary)); box-shadow: 0 0 0 1px var(--surface); }
+.moTile.own-0 { box-shadow: inset 0 0 0 2px var(--pl0); }
+.moTile.own-1 { box-shadow: inset 0 0 0 2px var(--pl1); }
+.moTile.own-2 { box-shadow: inset 0 0 0 2px var(--pl2); }
+.moTile.own-3 { box-shadow: inset 0 0 0 2px var(--pl3); }
+.moTile.landed { outline: 2px solid var(--primary); outline-offset: -2px; }
+.moTile.t-start { background: var(--primary-container); color: var(--on-primary-container); }
+.moTile.t-chance { background: var(--tertiary-container); color: var(--on-tertiary-container); }
+.moTile.t-tax { background: var(--secondary-container); }
+.moTile.t-jail, .moTile.t-gojail, .moTile.t-rest { background: var(--surface-highest); }
+.moTile.g-A { --g: var(--g-a); } .moTile.g-B { --g: var(--g-b); } .moTile.g-C { --g: var(--g-c); }
+.moTile.g-D { --g: var(--g-d); } .moTile.g-E { --g: var(--g-e); }
+.moTile.g-rail { --g: var(--on-surface-variant); } .moTile.g-util { --g: var(--tertiary); }
+
+.moCenter { grid-area: 2 / 2 / 7 / 7; display: flex; flex-direction: column; align-items: center; gap: 5px; padding: 8px 7px;
+  border-radius: 18px; background: var(--surface-high); overflow: hidden; text-align: center; }
+.moDice { display: flex; gap: 5px; }
+.moDie { width: clamp(22px, 6.4vw, 30px); aspect-ratio: 1; border-radius: 9px; display: grid; place-items: center;
+  background: var(--primary); color: var(--on-primary); font-weight: 700; font-size: clamp(11px, 3.2vw, 15px);
+  transition: transform .35s var(--spring); }
+.moDie.blank { background: var(--surface); color: var(--on-surface-variant); }
+.moTurnLine { font-size: clamp(9px, 2.4vw, 11px); font-weight: 700; line-height: 1.2; }
+.moDetail { margin-top: auto; display: flex; flex-direction: column; gap: 1px; font-size: clamp(8px, 2.1vw, 10px); line-height: 1.25; color: var(--on-surface-variant); }
+.moDetail b { font-size: clamp(9px, 2.3vw, 11px); color: var(--on-surface); }
+.moLog { width: 100%; display: flex; flex-direction: column; gap: 1px; font-size: clamp(8px, 2.1vw, 10px); line-height: 1.25;
+  color: var(--on-surface-variant); overflow: hidden; }
+.moLog div { display: flex; gap: 4px; align-items: baseline; }
+.moLog div:first-child { color: var(--on-surface); font-weight: 600; }
+.moLog i { width: 6px; height: 6px; border-radius: 50%; flex: none; background: var(--pc, var(--on-surface-variant)); }
+.moLog span { min-width: 0; overflow-wrap: anywhere; }
+
+.moActions { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 12px; }
+.moActions .btn { flex: 0 1 auto; }
+.moWait { font-size: 13px; color: var(--on-surface-variant); padding: 8px 0; }
+
+.moLobbyList { display: flex; flex-direction: column; gap: 6px; margin: 8px 0 12px; }
+.moLobbyRow { display: flex; align-items: center; gap: 9px; padding: 10px 12px; border-radius: 16px;
+  background: var(--surface); font-size: 14px; font-weight: 600; text-align: left; }
+.moLobbyRow.empty { background: transparent; box-shadow: inset 0 0 0 2px var(--surface-highest); color: var(--on-surface-variant); font-weight: 500; }
+.moLobbyHint { font-size: 13px; color: var(--on-surface-variant); margin-bottom: 10px; }
+.moCode { font-weight: 700; letter-spacing: .06em; color: var(--on-surface); }
+
+@media (max-width: 380px) {
+  .moBoard { gap: 2px; }
+  .moTile { border-radius: 6px; }
+  .moTile .moBody { padding: 1px 1px 1px; }
+  .moTile .moTName { font-size: 5.6px; }
+  .moTile .moTPrice { font-size: 5px; }
+  .moTile .moTPlayers i { width: 4px; height: 4px; }
+  .moPlayers { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+  .moChip { padding: 7px 8px; border-radius: 15px; }
+  .moPName { font-size: 12px; }
+  .moPMoney { font-size: 11px; }
+  .moCSub { font-size: 10px; }
+  .moCenter { padding: 6px 5px; border-radius: 14px; }
+  .moDie { border-radius: 7px; }
+}
 
 /* Результат поверх поля */
 .overlay {
@@ -492,6 +579,23 @@ h3 { margin: 10px 0 4px; font-size: 15px; font-weight: 700; }
   <symbol id="i-drop" viewBox="0 0 24 24">
     <path fill="currentColor" d="M12 2.2c3.2 3.9 5.6 6.6 5.6 9.6a5.6 5.6 0 0 1-11.2 0c0-3 2.4-5.7 5.6-9.6Z"/>
   </symbol>
+  <symbol id="i-house" viewBox="0 0 24 24">
+    <g fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M4.4 10.9 12 4.2l7.6 6.7v9.4H4.4Z"/>
+      <path d="M9.7 20.3v-4.2a2.3 2.3 0 0 1 4.6 0v4.2"/>
+    </g>
+  </symbol>
+  <symbol id="i-dice" viewBox="0 0 24 24">
+    <rect x="3.6" y="3.6" width="16.8" height="16.8" rx="5" fill="none" stroke="currentColor" stroke-width="2.1"/>
+    <circle cx="8.6" cy="8.6" r="1.55" fill="currentColor"/>
+    <circle cx="15.4" cy="15.4" r="1.55" fill="currentColor"/>
+    <circle cx="12" cy="12" r="1.55" fill="currentColor"/>
+  </symbol>
+  <symbol id="i-money" viewBox="0 0 24 24">
+    <rect x="2.8" y="5.8" width="18.4" height="12.4" rx="4" fill="none" stroke="currentColor" stroke-width="2.1"/>
+    <circle cx="12" cy="12" r="2.6" fill="none" stroke="currentColor" stroke-width="2.1"/>
+    <path d="M6.4 9.6v4.8M17.6 9.6v4.8" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"/>
+  </symbol>
 </svg>
 
 <div class="wrap">
@@ -514,6 +618,13 @@ h3 { margin: 10px 0 4px; font-size: 15px; font-weight: 700; }
         <div class="gactions">
           <button class="btn tonal" onclick="playBot('mines')">С ботом</button>
           <button class="btn" onclick="createRoom('mines')">С другом</button>
+        </div>
+      </div>
+      <div class="gcard mono">
+        <div class="ghead"><div class="gicon"><svg class="m3i" aria-hidden="true" focusable="false"><use href="#i-house"></use></svg></div><div><div class="gtitle">Монополия</div><div class="gsub">Скупайте улицы, собирайте аренду, разоряйте всех</div></div></div>
+        <div class="gactions">
+          <button class="btn tonal" onclick="playBot('monopoly')">С ботом</button>
+          <button class="btn" onclick="createRoom('monopoly')">С друзьями</button>
         </div>
       </div>
       <div class="gcard arena">
@@ -575,6 +686,22 @@ h3 { margin: 10px 0 4px; font-size: 15px; font-weight: 700; }
         <button class="btn tonal small hidden" id="flagBtn" onclick="toggleFlagMode()"><svg class="m3i" aria-hidden="true" focusable="false"><use href="#i-flag"></use></svg> Метки: выкл</button>
       </div>
       <div class="rules hidden" id="rules"></div>
+
+      <div id="monoLobby" class="hidden">
+        <div class="gametitle">Лобби монополии</div>
+        <div class="moLobbyHint" id="moLobbyHint"></div>
+        <div class="moLobbyList" id="moLobbyList"></div>
+        <div class="gactions">
+          <button class="btn tonal hidden" id="moBotBtn" onclick="addMonoBot()">Добавить бота</button>
+          <button class="btn hidden" id="moStartBtn" onclick="startMono()">Начать игру</button>
+        </div>
+      </div>
+
+      <div id="monoArea" class="hidden">
+        <div class="moPlayers" id="moPlayers"></div>
+        <div class="moBoard" id="moBoard"></div>
+        <div class="moActions" id="moActions"></div>
+      </div>
 
       <div id="rpsArea" class="hidden">
         <div class="choices">
@@ -642,12 +769,29 @@ function icon(name, cls) {
     '<use href="#i-' + name + '"></use></svg>';
 }
 initTheme();
-const GAMES = { arena: 'Арена башен', mines: 'Сапёр вдвоём', rps: 'Камень, ножницы, бумага', ttt: 'Крестики-нолики', chess: 'Шахматы', checkers: 'Шашки' };
-const SHORT = { arena: 'Арена', mines: 'Сапёр', rps: 'КНБ', ttt: 'Крестики', chess: 'Шахматы', checkers: 'Шашки' };
+const GAMES = { monopoly: 'Монополия', arena: 'Арена башен', mines: 'Сапёр вдвоём', rps: 'Камень, ножницы, бумага', ttt: 'Крестики-нолики', chess: 'Шахматы', checkers: 'Шашки' };
+const SHORT = { monopoly: 'Монополия', arena: 'Арена', mines: 'Сапёр', rps: 'КНБ', ttt: 'Крестики', chess: 'Шахматы', checkers: 'Шашки' };
 const RPS_NAME = { rock: 'Камень', scissors: 'Ножницы', paper: 'Бумага' };
 const GLYPH = { k: '♚', q: '♛', r: '♜', b: '♝', n: '♞', p: '♟' };
 
 const RULES = {
+  monopoly: {
+    rules: [
+      'Кольцо из 24 клеток: улицы, два вокзала, электростанция и водоканал, налоги, шанс, тюрьма.',
+      'У каждого на старте 1500 ₽. Прошли или встали на «Старт» — получите 100 ₽.',
+      'Бросок двух кубиков двигает вас вперёд. Дубль даёт дополнительный бросок, три дубля подряд — тюрьма.',
+      'Своя улица: аренду не платите. Чужая — платите аренду владельцу.',
+      'Соберите все улицы одного цвета — аренда на них удваивается. За каждый вокзал аренда тоже растёт.',
+      'Не хватило денег расплатиться — банкротство и выход из игры, недвижимость освобождается.',
+      'Побеждает последний небанкрот. Если кончились ходы — побеждает самый богатый.'
+    ],
+    controls: [
+      '«Бросить кубик» — сделать ход.',
+      'Встали на свободную улицу — «Купить» или «Не покупать».',
+      'В тюрьме ход пропускается кнопкой «Пропустить ход».',
+      'Полоса сверху клетки — цвет квартала, рамка — цвет владельца, точки внизу — кто стоит на клетке.'
+    ]
+  },
   arena: {
     rules: [
       'Поле 9×16. У каждого игрока три башни: главная (200 HP) и две боковые (по 100 HP).',
@@ -746,6 +890,153 @@ function arPass() {
   if (G && G.game === 'arena' && G.myTurn) move({ pass: true });
 }
 
+// ---- Монополия ----
+let moNames = {}; // место -> имя игрока
+
+// Клетки идут кольцом: 0 — правый нижний угол, дальше по часовой стрелке
+function moCell(i) {
+  if (i <= 6) return [7, 7 - i];
+  if (i <= 12) return [7 - (i - 6), 1];
+  if (i <= 18) return [1, 1 + (i - 12)];
+  return [1 + (i - 18), 7];
+}
+const moSeatName = seat => moNames[seat] || ('Игрок ' + (seat + 1));
+const moSeatCls = seat => 'p' + (seat % 4);
+
+function renderMonoLobby(m) {
+  $('monoLobby').classList.remove('hidden');
+  $('monoArea').classList.add('hidden');
+  $('gridArea').classList.add('hidden');
+  $('rpsArea').classList.add('hidden');
+  $('arBar').classList.add('hidden');
+  const seats = m.seats || [];
+  const max = m.max || 4;
+  let rows = seats.map(s => `<div class="moLobbyRow ${moSeatCls(s.seat)}" style="--pc: var(--pl${s.seat % 4})">
+      <i class="moDot"></i>${escapeHtml(s.name)}${s.bot ? ' · бот' : ''}${s.seat === m.seat ? ' · вы' : ''}</div>`).join('');
+  for (let i = seats.length; i < max; i++) {
+    rows += `<div class="moLobbyRow empty">Свободное место</div>`;
+  }
+  $('moLobbyList').innerHTML = rows;
+  const isHost = m.host === m.seat;
+  const canStart = isHost && seats.length >= 2;
+  $('moStartBtn').classList.toggle('hidden', !canStart);
+  $('moBotBtn').classList.toggle('hidden', !(isHost && seats.length < max));
+  let hint;
+  if (seats.length < 2) hint = `Позовите друзей по коду <span class="moCode">${escapeHtml(m.code)}</span> или добавьте бота — до ${max} игроков.`;
+  else if (isHost && seats.length === 2) hint = `Можно играть один на один. Хотите компанию — добавьте ботов или позовите друга по коду <span class="moCode">${escapeHtml(m.code)}</span>.`;
+  else if (isHost) hint = `Можно начинать вдвоём или подождать ещё игроков (сейчас ${seats.length} из ${max}).`;
+  else hint = `Ждём, когда создатель комнаты начнёт игру. Код: <span class="moCode">${escapeHtml(m.code)}</span>`;
+  $('moLobbyHint').innerHTML = hint;
+  $('gameTitle').textContent = GAMES[m.game] || 'Монополия';
+  $('prompt').textContent = 'Лобби';
+  $('mark').textContent = '';
+}
+
+function startMono() { send({ type: 'start_game' }); }
+function addMonoBot() { send({ type: 'add_bot' }); }
+function moAct(mv) { send({ type: 'move', move: mv }); }
+
+const MO_TYPE = {
+  start: 'старт · +100 ₽ за проход', chance: 'шанс · событие', tax: 'налог',
+  jail: 'тюрьма · пропуск хода', gojail: 'отправляет в тюрьму', rest: 'просто отдых',
+  prop: 'улица', rail: 'вокзал', util: 'коммунальная'
+};
+
+function monoDetails(t) {
+  const kind = MO_TYPE[t.type] || '';
+  let line = kind;
+  if (t.type === 'tax') line = kind + ' · ' + t.amount + ' ₽';
+  else if (t.price) {
+    line = kind + ' · ' + t.price + ' ₽';
+    if (t.type === 'util') line += ' · аренда ×4–8 кубика';
+    else if (t.type === 'rail') line += ' · аренда 50 ₽ за вокзал';
+    else line += ' · аренда ' + t.rent + ' ₽';
+  }
+  const owner = t.owner != null ? `<span>владелец: ${escapeHtml(moSeatName(t.owner))}</span>` : '';
+  return `<div class="moDetail"><b>${escapeHtml(t.name)}</b><span>${escapeHtml(line)}</span>${owner}</div>`;
+}
+
+function renderMono() {
+  const v = G.view;
+  moNames = {};
+  (G.seats || []).forEach(s => { moNames[s.seat] = s.name; });
+  $('monoArea').classList.remove('hidden');
+  $('monoLobby').classList.add('hidden');
+
+  // Панели игроков
+  $('moPlayers').innerHTML = v.players.map(p => {
+    const tile = v.tiles[p.pos] || { name: '' };
+    const cur = !G.over && v.turn === p.seat;
+    const sub = (p.alive ? escapeHtml(tile.name) : 'выбыл') + (p.jail ? ' · тюрьма' : '') +
+      (p.props.length ? ' · объектов: ' + p.props.length : '');
+    return `<div class="moChip ${moSeatCls(p.seat)}${cur ? ' cur' : ''}${p.alive ? '' : ' dead'}" style="--pc: var(--pl${p.seat % 4})">
+      <div class="moCTop"><i class="moDot"></i><span class="moPName">${escapeHtml(moNames[p.seat] || 'Игрок ' + (p.seat + 1))}</span>
+      <span class="moPMoney">${p.money} ₽</span></div>
+      <div class="moCSub">${sub}</div>
+    </div>`;
+  }).join('');
+
+  // Поле: 24 клетки кольцом + центральная панель
+  const tiles = v.tiles.map(t => {
+    const [r, c] = moCell(t.i);
+    const cls = ['moTile', 't-' + t.type];
+    if (t.group) cls.push('g-' + t.group);
+    if (t.owner != null) cls.push('own-' + (t.owner % 4));
+    if (v.landed === t.i) cls.push('landed');
+    const label = t.type === 'tax' ? '−' + (t.amount || 0) : (t.price ? t.price : '');
+    const tokens = v.players.filter(p => p.alive && p.pos === t.i)
+      .map(p => `<i style="--pc: var(--pl${p.seat % 4})"></i>`).join('');
+    const title = t.type === 'tax' ? t.name + ': ' + (t.amount || 0) + ' ₽' : t.name + (t.price ? ': ' + t.price + ' ₽' : '');
+    return `<div class="${cls.join(' ')}" style="grid-area:${r}/${c}" title="${escapeHtml(title)}">
+      <span class="moBar"></span>
+      <span class="moBody"><span class="moTName">${escapeHtml(t.name)}</span>
+        <span class="moTFoot"><span class="moTPrice">${label}</span><span class="moTPlayers">${tokens}</span></span></span>
+    </div>`;
+  }).join('');
+
+  const dice = v.dice && (v.dice[0] || v.dice[1])
+    ? v.dice.map(d => `<div class="moDie">${d}</div>`).join('')
+    : `<div class="moDie blank">?</div><div class="moDie blank">?</div>`;
+  const turnText = G.over
+    ? 'Игра окончена'
+    : (G.myTurn ? 'Ваш ход' : 'Ход: ' + escapeHtml(moNames[v.turn] || 'игрок ' + (v.turn + 1)));
+  const log = (v.log || []).slice(-6).reverse().map(l =>
+    `<div style="--pc: var(--pl${(l.s == null ? 0 : l.s) % 4})">${l.s == null ? '<i style="background:var(--on-surface-variant)"></i>' : '<i></i>'}<span>${escapeHtml(l.t)}</span></div>`
+  ).join('');
+
+  const landedTile = v.landed != null ? v.tiles[v.landed] : null;
+  const detail = landedTile ? monoDetails(landedTile) : '';
+
+  $('moBoard').innerHTML = tiles + `<div class="moCenter">
+      <div class="moDice">${dice}</div>
+      <div class="moTurnLine">${turnText}</div>
+      ${detail}
+      <div class="moLog" id="moLog">${log}</div>
+    </div>`;
+
+  // Кнопки действий
+  const legal = G.legal || [];
+  const btns = [];
+  if (legal.some(m => m.roll)) btns.push(`<button class="btn" onclick='moAct({roll:true})'>${icon('dice')} Бросить кубик</button>`);
+  if (legal.some(m => m.buy)) {
+    const tile = v.tiles[v.landed] || { price: 0, name: '' };
+    btns.push(`<button class="btn" onclick='moAct({buy:true})'>${icon('house')} Купить за ${tile.price} ₽</button>`);
+  }
+  if (legal.some(m => m.pass)) {
+    const jail = v.phase === 'jail';
+    btns.push(`<button class="btn tonal" onclick='moAct({pass:true})'>${jail ? 'Пропустить ход' : 'Не покупать'}</button>`);
+  }
+  if (!btns.length) btns.push(`<div class="moWait">${G.over ? 'Игра окончена — «Ещё раз» начнёт новую' : 'Ждём хода соперника…'}</div>`);
+  $('moActions').innerHTML = btns.join('');
+
+  $('prompt').textContent = G.over ? '' : (G.myTurn ? 'Ваш ход' : 'Ход соперника');
+  const landed = v.landed != null ? v.tiles[v.landed] : null;
+  $('mark').textContent = landed
+    ? `«${landed.name}»` + (landed.price ? ` · цена ${landed.price} ₽ · аренда ${landed.rent} ₽` : '') +
+      (landed.owner != null ? ` · владелец: ${moSeatName(landed.owner)}` : '')
+    : `Ходов: ${v.turns} из ${v.maxTurns}`;
+}
+
 function renderArena() {
   const v = G.view, me = G.seat, op = 1 - me;
   const sumHp = o => v.towers.filter(t => t.owner === o).reduce((a, t) => a + t.hp, 0);
@@ -832,7 +1123,16 @@ function escapeHtml(s) {
 
 // ---- Команды из меню ----
 function createRoom(game) { send({ type: 'create_room', game }); }
-function playBot(game) { send({ type: 'play_bot', game }); }
+function playBot(game) {
+  // Монополия: сначала стол с одним ботом — один на один уже можно играть,
+  // а свободные места добиваются кнопкой «Добавить бота» (до четырёх).
+  if (game === 'monopoly') {
+    send({ type: 'create_room', game });
+    setTimeout(() => send({ type: 'add_bot' }), 120);
+    return;
+  }
+  send({ type: 'play_bot', game });
+}
 function joinRoom() { send({ type: 'join_room', code: $('code').value.trim() }); }
 function move(m) { send({ type: 'move', move: m }); }
 function rematch() { send({ type: 'rematch' }); $('ovText').textContent = 'Ждём соперника...'; }
@@ -846,6 +1146,8 @@ function toMenu() {
 function showMenu() {
   $('menu').classList.remove('hidden');
   $('game').classList.add('hidden');
+  $('monoArea').classList.add('hidden');
+  $('monoLobby').classList.add('hidden');
   hideOverlay();
 }
 function showGame() {
@@ -887,11 +1189,14 @@ function renderGame() {
   if (!G) return;
   $('gameTitle').textContent = GAMES[G.game];
   $('rpsArea').classList.toggle('hidden', G.game !== 'rps');
-  $('gridArea').classList.toggle('hidden', G.game === 'rps');
+  $('gridArea').classList.toggle('hidden', G.game === 'rps' || G.game === 'monopoly');
   $('flagBtn').classList.toggle('hidden', G.game !== 'mines');
   $('arBar').classList.toggle('hidden', G.game !== 'arena');
+  $('monoArea').classList.toggle('hidden', G.game !== 'monopoly');
+  $('monoLobby').classList.add('hidden');
   if (G.game !== 'mines') $('rules').classList.add('hidden');
-  if (G.game === 'arena') renderArena();
+  if (G.game === 'monopoly') renderMono();
+  else if (G.game === 'arena') renderArena();
   else if (G.game === 'mines') renderMines();
   else if (G.game === 'rps') renderRps();
   else if (G.game === 'ttt') renderTtt();
@@ -1187,6 +1492,12 @@ function handle(m) {
     showGame();
     $('gameTitle').textContent = GAMES[m.game];
     hideOverlay();
+    if (m.game === 'monopoly') {
+      // до четырёх игроков: показываем лобби, старт — по кнопке создателя
+      renderMonoLobby(m);
+      setStatus(m.waiting ? 'Код комнаты: ' + m.code + '. Позовите друзей — до ' + (m.max || 4) + ' игроков' : 'Игра началась');
+      return;
+    }
     if (m.waiting) {
       $('rpsArea').classList.add('hidden');
       $('gridArea').classList.add('hidden');

@@ -29,7 +29,7 @@ const START_TEXT = `Привет! 👋 Добро пожаловать в Мин
 Нажмите «Играть», создайте партию с ботом или комнату для друга.
 
 👨‍💻 Автор: @SDam1iG
-📅 Версия: 1.9
+📅 Версия: 1.10
 💬 Есть идея или нашли ошибку? Напишите автору.`;
 
 if (!DATABASE_URL) {
@@ -1580,6 +1580,31 @@ async function handleAdminApi(req, res, url) {
       GROUP BY u.id, u.name, u.last_seen, u.banned, c.user_id, c.blocked
       ORDER BY u.last_seen DESC NULLS LAST LIMIT 500`, game ? [game] : []);
     return reply(200, rows);
+  }
+
+  // карточка одного игрока: разбивка по играм и последние партии
+  if (req.method === 'GET' && route === 'user') {
+    const id = Number(url.searchParams.get('id'));
+    if (!Number.isFinite(id) || !id) return reply(400, { error: 'Нужен ID игрока' });
+    const user = await one(`
+      SELECT u.id, u.name, u.last_seen, u.banned,
+        COALESCE(c.blocked, 0) AS blocked,
+        CASE WHEN c.user_id IS NULL THEN 0 ELSE 1 END AS "hasChat"
+      FROM users u LEFT JOIN chats c ON c.user_id = u.id
+      WHERE u.id = $1`, [id]);
+    if (!user) return reply(404, { error: 'Игрок не найден' });
+    const byGame = await q(`
+      SELECT game, COUNT(*) AS total,
+        COALESCE(SUM(CASE WHEN outcome = 'win' THEN 1 ELSE 0 END), 0) AS wins,
+        COALESCE(SUM(CASE WHEN outcome = 'loss' THEN 1 ELSE 0 END), 0) AS losses,
+        COALESCE(SUM(CASE WHEN outcome = 'draw' THEN 1 ELSE 0 END), 0) AS draws
+      FROM results WHERE player_id = $1${game ? ' AND game = $2' : ''}
+      GROUP BY game ORDER BY total DESC`, game ? [id, game] : [id]);
+    const recent = await q(`
+      SELECT game, outcome, played_at FROM results
+      WHERE player_id = $1${game ? ' AND game = $2' : ''}
+      ORDER BY id DESC LIMIT 10`, game ? [id, game] : [id]);
+    return reply(200, { user, byGame, recent, game });
   }
 
   if (req.method === 'GET' && route === 'recent') {

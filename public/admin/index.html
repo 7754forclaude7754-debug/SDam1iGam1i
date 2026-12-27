@@ -76,6 +76,20 @@
   .chip { display: inline-block; padding: 3px 10px; border-radius: 999px; background: var(--tertiary-container); color: var(--on-tertiary-container); font-size: 12px; }
   .chip.bad { background: var(--error-container); color: var(--error); }
   .scroll { overflow-x: auto; }
+  /* раскрывающаяся карточка игрока */
+  .urow { cursor: pointer; }
+  .urow:hover td { background: var(--surface); }
+  .caret { display: inline-block; width: 12px; color: var(--on-surface-variant); transition: transform .3s var(--spring); }
+  .urow.open .caret { transform: rotate(180deg); }
+  .urow.open td { background: var(--surface); }
+  .udet { display: none; }
+  .udet.open { display: table-row; }
+  .udet > td { background: var(--surface); padding: 4px 16px 16px; }
+  .dsec + .dsec { margin-top: 14px; }
+  .dtitle { font-size: 12px; color: var(--on-surface-variant); text-transform: uppercase; letter-spacing: .04em; margin-bottom: 6px; }
+  .dline { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 5px 0; font-size: 13px; }
+  .nums { font-variant-numeric: tabular-nums; white-space: nowrap; color: var(--on-surface-variant); }
+  .dacts { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
   .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
   .msg { font-size: 14px; padding: 10px 14px; border-radius: 16px; margin-top: 10px; }
   .msg.ok { background: var(--primary-container); color: var(--on-primary-container); }
@@ -344,21 +358,91 @@ async function loadTables() {
 
 let usersCache = {};
 
+const openUsers = new Set();   // какие игроки раскрыты (переживают автообновление)
+
+function userRow(u) {
+  const id = String(u.id);
+  let status;
+  if (u.blocked) status = '<span class="chip bad">заблокировал бота</span>';
+  else if (u.hasChat) status = '<span class="chip">получает</span>';
+  else status = '<span class="muted">не писал боту</span>';
+  const access = u.banned
+    ? `<span class="chip bad">заблокирован</span><br><button class="btn tonal small" onclick="event.stopPropagation(); setBan(${id})">Разблокировать</button>`
+    : `<button class="btn tonal small" onclick="event.stopPropagation(); setBan(${id})">Заблокировать</button>`;
+  const open = openUsers.has(id) ? ' open' : '';
+  return `<tr class="urow${open}" id="ur-${id}" onclick="toggleUser('${id}')">
+      <td><span class="caret">▾</span> ${esc(u.name)}</td><td>${id}</td><td>${fmt(u.last_seen)}</td>
+      <td class="num">${u.games}</td><td class="num">${u.wins || 0} / ${u.losses || 0} / ${u.draws || 0}</td>
+      <td>${status}</td><td>${access}</td></tr>
+    <tr class="udet${open}" id="ud-${id}"><td colspan="7"><span class="muted">Загружаю…</span></td></tr>`;
+}
+
 async function loadUsers() {
   const rows = await api(withGame('users'));
   usersCache = Object.fromEntries(rows.map(u => [u.id, u]));
+  for (const id of [...openUsers]) if (!rows.some(u => String(u.id) === id)) openUsers.delete(id);
   $('users').innerHTML = '<tr><th>Имя</th><th>ID</th><th>Последний визит</th><th class="num">Партий</th><th class="num">П / Пр / Н</th><th>Рассылка</th><th>Доступ</th></tr>' +
-    (rows.length ? rows.map(u => {
-      let status;
-      if (u.blocked) status = '<span class="chip bad">заблокировал бота</span>';
-      else if (u.hasChat) status = '<span class="chip">получает</span>';
-      else status = '<span class="muted">не писал боту</span>';
-      const access = u.banned
-        ? `<span class="chip bad">заблокирован</span><br><button class="btn tonal small" onclick="setBan(${u.id})">Разблокировать</button>`
-        : `<button class="btn tonal small" onclick="setBan(${u.id})">Заблокировать</button>`;
-      return `<tr><td>${esc(u.name)}</td><td>${u.id}</td><td>${fmt(u.last_seen)}</td><td class="num">${u.games}</td>
-        <td class="num">${u.wins || 0} / ${u.losses || 0} / ${u.draws || 0}</td><td>${status}</td><td>${access}</td></tr>`;
-    }).join('') : '<tr><td colspan="7" class="muted">Игроков пока нет</td></tr>');
+    (rows.length ? rows.map(userRow).join('') : '<tr><td colspan="7" class="muted">Игроков пока нет</td></tr>');
+  for (const id of openUsers) renderUserDetails(id);
+}
+
+async function toggleUser(id) {
+  id = String(id);
+  const det = $('ud-' + id), row = $('ur-' + id);
+  if (!det || !row) return;
+  if (openUsers.has(id)) {
+    openUsers.delete(id);
+    det.classList.remove('open'); row.classList.remove('open');
+    return;
+  }
+  openUsers.add(id);
+  det.classList.add('open'); row.classList.add('open');
+  await renderUserDetails(id);
+}
+
+const OUTCOME = { win: 'победа', loss: 'поражение', draw: 'ничья' };
+
+async function renderUserDetails(id) {
+  const det = $('ud-' + id);
+  if (!det) return;
+  try {
+    const d = await api(withGame('user?id=' + encodeURIComponent(id)));
+    const u = d.user;
+    const byGame = d.byGame.length
+      ? d.byGame.map(g => `<div class="dline"><span class="chip">${esc(gameName(g.game))}</span>
+          <span class="nums">${g.total} партий · ${g.wins || 0} / ${g.losses || 0} / ${g.draws || 0}</span></div>`).join('')
+      : '<div class="muted">Партий ещё нет</div>';
+    const recent = d.recent.length
+      ? d.recent.map(r => `<div class="dline"><span class="muted">${fmt(r.played_at)}</span>
+          <span>${esc(gameName(r.game))}</span><span class="nums">${OUTCOME[r.outcome] || esc(r.outcome)}</span></div>`).join('')
+      : '<div class="muted">Партий ещё нет</div>';
+    const chat = u.blocked ? 'заблокировал бота' : u.hasChat ? 'переписка открыта' : 'боту не писал';
+    const canWrite = u.hasChat && !u.blocked;
+    det.innerHTML = `<td colspan="7">
+      <div class="dsec"><div class="dtitle">По играм${d.game ? ' (фильтр: ' + esc(gameName(d.game)) + ')' : ''}</div>${byGame}</div>
+      <div class="dsec"><div class="dtitle">Последние партии</div>${recent}</div>
+      <div class="dsec"><div class="dtitle">Связь с ботом</div><div class="dline"><span>${chat}</span>
+        <span class="nums">ID ${u.id} · ${fmt(u.last_seen)}</span></div></div>
+      <div class="dacts">
+        <button class="btn tonal small" ${canWrite ? '' : 'disabled'} onclick="messageUser('${u.id}')">Написать в бота</button>
+        <button class="btn tonal small" onclick="setBan(${u.id})">${u.banned ? 'Разблокировать' : 'Заблокировать'}</button>
+      </div>
+    </td>`;
+  } catch (e) {
+    det.innerHTML = `<td colspan="7"><div class="msg err">${esc(e.message)}</div></td>`;
+  }
+}
+
+async function messageUser(id) {
+  const u = usersCache[id];
+  const text = prompt('Сообщение для «' + (u ? u.name : id) + '» — уйдёт в Telegram от имени бота:');
+  if (!text || !text.trim()) return;
+  try {
+    await api('message', { method: 'POST', body: JSON.stringify({ userId: Number(id), text: text.trim() }) });
+    alert('Сообщение отправлено');
+  } catch (e) {
+    alert(e.message);
+  }
 }
 
 async function setBan(id) {

@@ -212,6 +212,11 @@ h3 { margin: 10px 0 4px; font-size: 15px; font-weight: 700; }
 .prow.open .pdetail { display: block; }
 .gline { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 6px 0; font-size: 14px; }
 .gnums { font-variant-numeric: tabular-nums; color: var(--on-surface-variant); }
+/* итог одной тройкой: победы / поражения / ничьи */
+.trip { white-space: nowrap; font-variant-numeric: tabular-nums; color: var(--on-surface); }
+.trip b { font-weight: 600; }
+.trip .s { opacity: .5; padding: 0 2px; font-weight: 400; }
+.sleg { font-size: 12px; color: var(--on-surface-variant); opacity: .7; margin: 2px 0 6px; }
 .chip { display: inline-block; padding: 3px 10px; border-radius: 999px; background: var(--tertiary-container); color: var(--on-tertiary-container); font-size: 12px; }
 
 /* Игровая зона */
@@ -826,6 +831,8 @@ function icon(name, cls) {
 }
 initTheme();
 const GAMES = { monopoly: 'Монополия', arena: 'Арена башен', mines: 'Сапёр вдвоём', rps: 'Камень, ножницы, бумага', ttt: 'Крестики-нолики', chess: 'Шахматы', checkers: 'Шашки' };
+const trip = (w, l, d) =>
+  `<span class="trip"><b class="w">${w}</b><span class="s">/</span><b class="l">${l}</b><span class="s">/</span><b>${d}</b></span>`;
 const SHORT = { monopoly: 'Монополия', arena: 'Арена', mines: 'Сапёр', rps: 'КНБ', ttt: 'Крестики', chess: 'Шахматы', checkers: 'Шашки' };
 const RPS_NAME = { rock: 'Камень', scissors: 'Ножницы', paper: 'Бумага' };
 const GLYPH = { k: '♚', q: '♛', r: '♜', b: '♝', n: '♞', p: '♟' };
@@ -1537,16 +1544,16 @@ async function loadStats() {
     p.wins += r.wins; p.losses += r.losses; p.draws += r.draws;
   }
   const list = [...players.values()].sort((a, b) => b.wins - a.wins || a.losses - b.losses);
-  box.innerHTML = '<h2>Статистика</h2>' + list.map((p, i) => {
+  box.innerHTML = '<h2>Статистика</h2><div class="sleg">цифры: победы / поражения / ничьи</div>' + list.map((p, i) => {
     const total = p.wins + p.losses + p.draws;
     const detail = p.games
       .sort((a, b) => (b.wins + b.losses + b.draws) - (a.wins + a.losses + a.draws))
       .map(g => `<div class="gline"><span class="chip">${SHORT[g.game] || g.game}</span>
-        <span class="gnums">${g.wins} побед, ${g.losses} поражений, ${g.draws} ничьих</span></div>`).join('');
+        <span class="gnums">${trip(g.wins, g.losses, g.draws)}</span></div>`).join('');
     return `<div class="prow" id="p${i}">
       <button class="phead" onclick="togglePlayer(${i})">
         <span class="pname">${i === 0 ? icon('crown') : ''}${escapeHtml(p.name)}</span>
-        <span class="psum">${total} партий, ${p.wins} побед, ${p.losses} поражений, ${p.draws} ничьих</span>
+        <span class="psum">${total} партий · ${trip(p.wins, p.losses, p.draws)}</span>
         <span class="chev">${icon('chevron')}</span>
       </button>
       <div class="pdetail">${detail}</div>

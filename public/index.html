@@ -51,6 +51,9 @@
   --n5: #8A4B2E; --n6: #2E7A7A; --n7: #6B4F2E; --n8: #444444;
   --sq-light: var(--surface);
   --sq-dark: var(--primary-container);
+  /* фигуры: заливка + контур — контур спасает на любом цвете клетки */
+  --pc-w-fill: #FFFFFF; --pc-w-edge: #2A2436;
+  --pc-b-fill: #2A2436; --pc-b-edge: #E9E1F7;
   --pl0: #7D6BA6; --pl1: #9A6F5E; --pl2: #4E8A5A; --pl3: #3A6EA5;
   --g-a: #6BA8C9; --g-b: #C97FB0; --g-c: #D08A4E; --g-d: #6AA35A; --g-e: #8A7BC8;
 }
@@ -269,8 +272,21 @@ h3 { margin: 10px 0 4px; font-size: 15px; font-weight: 700; }
 .grid.t9 .sq.n7 { color: var(--n7); } .grid.t9 .sq.n8 { color: var(--n8); }
 
 .pc { font-size: 32px; line-height: 1; }
-.pc.w { color: var(--white); text-shadow: 0 1px 2px var(--shadow-strong), 0 0 1px var(--ink); }
-.pc.b { color: var(--ink); }
+/* белая фигура — светлая заливка с тёмным контуром, чёрная — наоборот:
+   так фигуры читаются и на светлой, и на тёмной клетке в любой теме */
+.pc.w, .pc.b {
+  /* контур из теней по восьми направлениям: работает везде, рисуется снаружи глифа */
+  --ring:
+    1px 0 0 var(--e), -1px 0 0 var(--e), 0 1px 0 var(--e), 0 -1px 0 var(--e),
+    1px 1px 0 var(--e), -1px -1px 0 var(--e), 1px -1px 0 var(--e), -1px 1px 0 var(--e);
+  text-shadow: var(--ring), 0 2px 3px var(--shadow-strong);
+}
+.pc.w { color: var(--pc-w-fill); --e: var(--pc-w-edge); }
+.pc.b { color: var(--pc-b-fill); --e: var(--pc-b-edge); }
+/* где есть обводка текста — контур становится ровнее, тень остаётся страховкой */
+@supports (-webkit-text-stroke: 1px #000) {
+  .pc.w, .pc.b { -webkit-text-stroke: .7px var(--e); paint-order: stroke fill; }
+}
 .man { width: 72%; height: 72%; border-radius: 50%; display: grid; place-items: center; font-size: 20px; box-shadow: 0 2px 4px var(--shade); }
 .man.w { background: var(--paper); color: var(--graphite); }
 .man .m3i { width: 66%; height: 66%; vertical-align: 0; }

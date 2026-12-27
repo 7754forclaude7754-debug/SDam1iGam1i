@@ -66,6 +66,25 @@
 
   .stats { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
   .stat { background: var(--surface); border-radius: 24px; padding: 16px; }
+  .stat.btn-stat { font: inherit; text-align: left; border: none; cursor: pointer; color: inherit;
+    transition: border-radius .3s var(--spring), transform .25s var(--spring), box-shadow .25s var(--emph); }
+  .stat.btn-stat:hover { box-shadow: var(--shadow); }
+  .stat.btn-stat:active { transform: scale(.97); }
+  .stat.active { box-shadow: 0 0 0 2px var(--primary) inset; }
+  .stat .more { font-size: 12px; color: var(--primary); margin-top: 6px; }
+  /* подробности плашки */
+  .metric { margin-top: 16px; padding: 16px; border-radius: 24px; background: var(--surface); }
+  .mhead { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
+  .mtitle { font-size: 15px; font-weight: 700; }
+  .mbig { font-size: 32px; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1.1; }
+  .mshare { font-size: 13px; color: var(--on-surface-variant); margin-top: 2px; }
+  .mclose { border: none; background: var(--surface-highest); color: var(--on-surface); cursor: pointer;
+    width: 32px; height: 32px; border-radius: 999px; font: inherit; font-size: 16px; line-height: 1; }
+  .msec + .msec { margin-top: 14px; }
+  .mfacts { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 8px; margin-top: 12px; }
+  .mfact { background: var(--surface-high); border-radius: 16px; padding: 10px 12px; }
+  .mfact .v { font-size: 18px; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .mfact .l { font-size: 12px; color: var(--on-surface-variant); }
   .stat .v { font-size: 28px; font-weight: 700; font-variant-numeric: tabular-nums; }
   .stat .l { font-size: 13px; color: var(--on-surface-variant); margin-top: 2px; }
 
@@ -164,6 +183,7 @@
         <h2>Общая статистика</h2>
         <div class="hint" id="filterHint"></div>
         <div class="stats" id="totals"></div>
+        <div id="metric"></div>
       </div>
       <div class="card">
         <h2>По играм</h2>
@@ -320,19 +340,104 @@ async function loadOverview() {
   const d = await api(withGame('overview'));
   const t = d.totals;
   const cards = [
-    ['Пользователей', t.users], ['Активны за сутки', t.activeDay],
-    ['Получают рассылку', t.chats], ['Заблокировали бота', t.blocked],
-    ['Записей результатов', t.results], ['Побед', t.wins], ['Поражений', t.losses], ['Ничьих', t.draws]
+    ['users', 'Пользователей', t.users], ['active', 'Активны за сутки', t.activeDay],
+    ['chats', 'Получают рассылку', t.chats], ['blocked', 'Заблокировали бота', t.blocked],
+    ['results', 'Записей результатов', t.results], ['wins', 'Побед', t.wins],
+    ['losses', 'Поражений', t.losses], ['draws', 'Ничьих', t.draws]
   ];
-  $('totals').innerHTML = cards.map(([l, v]) => `<div class="stat"><div class="v">${v}</div><div class="l">${l}</div></div>`).join('');
+  $('totals').innerHTML = cards.map(([k, l, v]) => `<button class="stat btn-stat${metricNow === k ? ' active' : ''}" data-metric="${k}" onclick="showMetric('${k}')">
+      <div class="v">${v}</div><div class="l">${l}</div><div class="more">подробнее</div></button>`).join('');
   $('filterHint').textContent = filterGame
     ? `Записи партий показаны только по игре «${gameName(filterGame)}»; игроки, чаты и рассылки — по всем играм.`
     : '';
+  if (metricNow) loadMetric();
   if (d.live) renderLive(d.live);
   $('byGame').innerHTML = '<tr><th>Игра</th><th class="num">Записей</th><th class="num">Побед</th><th class="num">Поражений</th><th class="num">Ничьих</th></tr>' +
     (d.byGame.length ? d.byGame.map(g => `<tr><td>${GAME[g.game] || esc(g.game)}</td><td class="num">${g.total}</td><td class="num">${g.wins}</td><td class="num">${g.losses}</td><td class="num">${g.draws}</td></tr>`).join('')
       : '<tr><td colspan="5" class="muted">Партий пока нет</td></tr>');
 }
+
+// ---- подробности по плашкам статистики ----
+let metricNow = '';   // какая плашка раскрыта
+const METRIC_TITLE = {
+  users: 'Пользователи', active: 'Активность за сутки', chats: 'Подписка на рассылку',
+  blocked: 'Заблокировали бота', results: 'Записи результатов',
+  wins: 'Победы', losses: 'Поражения', draws: 'Ничьи'
+};
+
+function showMetric(name) {
+  metricNow = metricNow === name ? '' : name;
+  document.querySelectorAll('#totals .btn-stat').forEach(el => {
+    el.classList.toggle('active', el.dataset.metric === metricNow);
+  });
+  if (!metricNow) { $('metric').innerHTML = ''; return; }
+  $('metric').innerHTML = '<div class="metric"><div class="muted">Считаю…</div></div>';
+  loadMetric();
+}
+
+async function loadMetric() {
+  if (!metricNow) return;
+  const name = metricNow;
+  const box = $('metric');
+  try {
+    const d = await api(withGame('metric?name=' + name));
+    if (metricNow !== name) return;   // пока считали, выбрали другую плашку
+    box.innerHTML = renderMetric(d);
+  } catch (e) {
+    box.innerHTML = `<div class="metric"><div class="msg err">${esc(e.message)}</div></div>`;
+  }
+}
+
+function renderMetric(d) {
+  const title = METRIC_TITLE[d.metric] || d.metric;
+  const share = d.share == null ? '' : `<div class="mshare">${d.share}%${SHARE_OF[d.metric] || ''}</div>`;
+  const facts = d.facts.length
+    ? `<div class="msec"><div class="dtitle">Подробно</div><div class="mfacts">${d.facts.map(f =>
+        `<div class="mfact"><div class="v">${f.value}</div><div class="l">${esc(f.label)}</div></div>`).join('')}</div></div>`
+    : '';
+  const byGame = d.byGame.length
+    ? `<div class="msec"><div class="dtitle">По играм</div><table>
+        <tr><th>Игра</th><th class="num">Записей</th><th class="num">Доля</th><th class="num">Побед</th><th class="num">Поражений</th><th class="num">Ничьих</th></tr>
+        ${d.byGame.map(g => `<tr><td>${esc(gameName(g.game))}</td><td class="num">${g.total}</td>
+          <td class="num">${g.share == null ? '—' : g.share + '%'}</td>
+          <td class="num">${g.wins}</td><td class="num">${g.losses}</td><td class="num">${g.draws}</td></tr>`).join('')}
+      </table></div>`
+    : '';
+  const top = d.top.length
+    ? `<div class="msec"><div class="dtitle">${TOP_TITLE[d.metric] || 'Чаще всех'}</div>
+        ${d.top.map(t => `<div class="dline"><span>${esc(t.name)}</span><span class="nums">${t.n}</span></div>`).join('')}</div>`
+    : '';
+  const list = d.list.length
+    ? `<div class="msec"><div class="dtitle">${LIST_TITLE[d.metric] || 'Игроки'}</div>
+        ${d.list.map(x => `<div class="dline"><span>${esc(x.name)}</span><span class="nums">${x.ts ? fmt(x.ts) : ''}</span></div>`).join('')}</div>`
+    : '';
+  const scope = d.game ? ` · ${esc(gameName(d.game))}` : '';
+  return `<div class="metric">
+    <div class="mhead">
+      <div><div class="mtitle">${esc(title)}${scope}</div>
+        <div class="mbig">${d.value}</div>${share}</div>
+      <button class="mclose" title="Свернуть" onclick="showMetric('${d.metric}')">✕</button>
+    </div>
+    ${facts}${byGame}${top}${list}
+  </div>`;
+}
+
+const TOP_TITLE = {
+  users: 'Больше всех партий', results: 'Больше всех партий', wins: 'Больше всех побед',
+  losses: 'Больше всех поражений', draws: 'Больше всех ничьих'
+};
+const LIST_TITLE = { active: 'Кто заходил за сутки', blocked: 'Кто заблокировал бота' };
+
+const SHARE_OF = {
+  users: ' игроков заходили за неделю',
+  active: ' игроков заходили за сутки',
+  chats: ' переписок получают рассылку',
+  blocked: ' переписок заблокировали бота',
+  results: ' от всех записей',
+  wins: ' записей — победы',
+  losses: ' записей — поражения',
+  draws: ' записей — ничьи'
+};
 
 function renderLive(d) {
   const tiles = [

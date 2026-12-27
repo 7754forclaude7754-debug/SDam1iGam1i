@@ -29,7 +29,7 @@ const START_TEXT = `Привет! 👋 Добро пожаловать в Мин
 Нажмите «Играть», создайте партию с ботом или комнату для друга.
 
 👨‍💻 Автор: @SDam1iG
-📅 Версия: 1.10
+📅 Версия: 1.11
 💬 Есть идея или нашли ошибку? Напишите автору.`;
 
 if (!DATABASE_URL) {
@@ -1580,6 +1580,130 @@ async function handleAdminApi(req, res, url) {
       GROUP BY u.id, u.name, u.last_seen, u.banned, c.user_id, c.blocked
       ORDER BY u.last_seen DESC NULLS LAST LIMIT 500`, game ? [game] : []);
     return reply(200, rows);
+  }
+
+  // подробности по плашке общей статистики
+  if (req.method === 'GET' && route === 'metric') {
+    const METRICS = ['users', 'active', 'chats', 'blocked', 'results', 'wins', 'losses', 'draws'];
+    const name = METRICS.includes(url.searchParams.get('name')) ? url.searchParams.get('name') : '';
+    if (!name) return reply(400, { error: 'Неизвестная плашка' });
+    const day = t - 86400, week = t - 7 * 86400;
+    const num = v => (v == null ? 0 : Number(v));
+    const pct = (a, b) => (b ? Math.round((a / b) * 1000) / 10 : null);
+
+    const resultsAgg = await one(`
+      SELECT COUNT(*) AS results,
+        COALESCE(SUM(CASE WHEN outcome = 'win' THEN 1 ELSE 0 END), 0) AS wins,
+        COALESCE(SUM(CASE WHEN outcome = 'loss' THEN 1 ELSE 0 END), 0) AS losses,
+        COALESCE(SUM(CASE WHEN outcome = 'draw' THEN 1 ELSE 0 END), 0) AS draws,
+        COALESCE(SUM(CASE WHEN played_at > $${game ? 2 : 1} THEN 1 ELSE 0 END), 0) AS day,
+        COALESCE(SUM(CASE WHEN played_at > $${game ? 3 : 2} THEN 1 ELSE 0 END), 0) AS week,
+        COUNT(DISTINCT player_id) AS players
+      FROM results${game ? ' WHERE game = $1' : ''}`,
+      game ? [game, day, week] : [day, week]) || {};
+    const r = {
+      results: num(resultsAgg.results), wins: num(resultsAgg.wins),
+      losses: num(resultsAgg.losses), draws: num(resultsAgg.draws),
+      day: num(resultsAgg.day), week: num(resultsAgg.week), players: num(resultsAgg.players)
+    };
+
+    const byGame = await q(`
+      SELECT game, COUNT(*) AS total,
+        COALESCE(SUM(CASE WHEN outcome = 'win' THEN 1 ELSE 0 END), 0) AS wins,
+        COALESCE(SUM(CASE WHEN outcome = 'loss' THEN 1 ELSE 0 END), 0) AS losses,
+        COALESCE(SUM(CASE WHEN outcome = 'draw' THEN 1 ELSE 0 END), 0) AS draws
+      FROM results${game ? ' WHERE game = $1' : ''}
+      GROUP BY game ORDER BY total DESC`, game ? [game] : []);
+
+    const out = { metric: name, game, value: 0, share: null, facts: [], byGame: [], top: [], list: [] };
+
+    if (name === 'users' || name === 'active') {
+      const p0 = await one(`
+        SELECT COUNT(*) AS users,
+          COALESCE(SUM(CASE WHEN banned = 1 THEN 1 ELSE 0 END), 0) AS banned,
+          COALESCE(SUM(CASE WHEN last_seen > $1 THEN 1 ELSE 0 END), 0) AS "day",
+          COALESCE(SUM(CASE WHEN last_seen > $2 THEN 1 ELSE 0 END), 0) AS "week"
+        FROM users`, [day, week]) || {};
+      const users = num(p0.users), activeDay = num(p0.day), activeWeek = num(p0.week), banned = num(p0.banned);
+      if (name === 'users') {
+        out.value = users;
+        out.share = users ? pct(activeWeek, users) : null;
+        out.facts = [
+          { label: 'активны за неделю', value: activeWeek },
+          { label: 'активны за сутки', value: activeDay },
+          { label: 'играли хотя бы партию', value: r.players },
+          { label: 'заблокированы', value: banned }
+        ];
+        out.top = await q(`
+          SELECT u.name, COUNT(r.id) AS games FROM users u
+            LEFT JOIN results r ON r.player_id = u.id
+          GROUP BY u.id, u.name ORDER BY games DESC, u.last_seen DESC NULLS LAST LIMIT 5`).then(rows =>
+          rows.map(x => ({ name: x.name, n: num(x.games) })));
+      } else {
+        out.value = activeDay;
+        out.share = users ? pct(activeDay, users) : null;
+        out.facts = [
+          { label: 'активны за неделю', value: activeWeek },
+          { label: 'всего игроков', value: users },
+          { label: 'писали боту', value: num((await one('SELECT COUNT(*) AS n FROM chats'))?.n) }
+        ];
+        out.list = (await q('SELECT name, last_seen FROM users WHERE last_seen > $1 ORDER BY last_seen DESC LIMIT 10', [day]))
+          .map(x => ({ name: x.name, ts: num(x.last_seen) }));
+      }
+    } else if (name === 'chats' || name === 'blocked') {
+      const c0 = await one(`
+        SELECT COUNT(*) AS chats,
+          COALESCE(SUM(CASE WHEN blocked = 1 THEN 1 ELSE 0 END), 0) AS blocked
+        FROM chats`) || {};
+      const chats = num(c0.chats), blocked = num(c0.blocked);
+      if (name === 'chats') {
+        out.value = chats - blocked;
+        out.share = chats ? pct(chats - blocked, chats) : null;
+        out.facts = [
+          { label: 'всего переписок с ботом', value: chats },
+          { label: 'заблокировали бота', value: blocked },
+          { label: 'заблокированы в играх', value: num((await one('SELECT COUNT(*) AS n FROM users WHERE banned = 1'))?.n) }
+        ];
+      } else {
+        out.value = blocked;
+        out.share = chats ? pct(blocked, chats) : null;
+        out.facts = [
+          { label: 'всего переписок с ботом', value: chats },
+          { label: 'получают рассылку', value: chats - blocked }
+        ];
+        out.list = (await q('SELECT u.name FROM chats c JOIN users u ON u.id = c.user_id WHERE c.blocked = 1 ORDER BY u.last_seen DESC NULLS LAST LIMIT 10'))
+          .map(x => ({ name: x.name, ts: null }));
+      }
+    } else {
+      const shareBase = r.results;
+      out.value = r[name];
+      out.share = pct(r[name], shareBase);
+      out.facts = [
+        { label: 'всего записей', value: r.results },
+        { label: 'за сутки', value: r.day },
+        { label: 'за неделю', value: r.week },
+        { label: 'в среднем за день (неделя)', value: Math.round((r.week / 7) * 10) / 10 },
+        { label: 'игроков в записях', value: r.players }
+      ];
+      out.byGame = byGame.map(x => ({
+        game: x.game, total: num(x.total), wins: num(x.wins), losses: num(x.losses), draws: num(x.draws),
+        share: pct(num(x.total), shareBase)
+      }));
+      if (name === 'results') {
+        out.top = await q(`
+          SELECT u.name, COUNT(r.id) AS n FROM results r JOIN users u ON u.id = r.player_id
+          ${game ? 'WHERE r.game = $1' : ''}
+          GROUP BY u.id, u.name ORDER BY n DESC LIMIT 5`, game ? [game] : [])
+          .then(rows => rows.map(x => ({ name: x.name, n: num(x.n) })));
+      } else {
+        out.top = await q(`
+          SELECT u.name, COUNT(r.id) AS n FROM results r JOIN users u ON u.id = r.player_id
+          WHERE r.outcome = $${game ? 2 : 1}${game ? ' AND r.game = $1' : ''}
+          GROUP BY u.id, u.name ORDER BY n DESC LIMIT 5`, game ? [game, name] : [name])
+          .then(rows => rows.map(x => ({ name: x.name, n: num(x.n) })));
+      }
+    }
+    return reply(200, out);
   }
 
   // карточка одного игрока: разбивка по играм и последние партии

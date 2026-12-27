@@ -29,7 +29,7 @@ const START_TEXT = `Привет! 👋 Добро пожаловать в Мин
 Нажмите «Играть», создайте партию с ботом или комнату для друга.
 
 👨‍💻 Автор: @SDam1iG
-📅 Версия: 1.3
+📅 Версия: 1.4
 💬 Есть идея или нашли ошибку? Напишите автору.`;
 
 if (!DATABASE_URL) {
@@ -1152,6 +1152,8 @@ const MON = {
 const ENGINES = { rps: RPS, ttt: TTT, chess: CH, checkers: CK, mines: MINES, arena: ARENA, monopoly: MON };
 // Сколько игроков помещается в комнату (у монополии — до четырёх)
 const MAX_SEATS = { monopoly: 4 };
+// фигурки для монополии: по ним видно, кто где стоит на поле
+const MON_TOKENS = ['hat', 'car', 'paw', 'ship', 'boot', 'gem'];
 const maxSeats = game => MAX_SEATS[game] || 2;
 const BOTS_IN_GAME = 3; // «С ботом» в монополии: человек + три бота
 const GAME_NAMES = Object.keys(ENGINES);
@@ -1183,14 +1185,47 @@ async function recordOutcome(room, res) {
   }
 }
 
+// свободная фигурка: предпочтение игрока, иначе первая незанятая
+function pickToken(room, prefer) {
+  const used = new Set((room.tokens || []).filter(Boolean));
+  if (prefer && MON_TOKENS.includes(prefer) && !used.has(prefer)) return prefer;
+  return MON_TOKENS.find(t => !used.has(t)) || MON_TOKENS[0];
+}
+
+// добавить игрока за стол и выдать ему фигурку
+function seatPlayer(room, player) {
+  room.tokens = room.tokens || [];
+  player.seat = room.players.length;
+  room.tokens[player.seat] = pickToken(room);
+  room.players.push(player);
+  return player;
+}
+
+// места после выхода игрока могут идти с пропусками (0 и 2) —
+// перед новой партией уплотняем их, иначе движок ждёт мест 0..n-1
+function reseat(room) {
+  const order = room.players.slice().sort((a, b) => a.seat - b.seat);
+  const tokens = room.tokens || [];
+  const next = [];
+  order.forEach((p, i) => {
+    next[i] = tokens[p.seat] || pickToken({ tokens: next });
+    p.seat = i;
+  });
+  room.tokens = next;
+  room.players = order;
+  room.rematch.clear();
+}
+
 function sendRoomInfo(room) {
-  const names = room.players.map(p => p.user.name);
-  const seats = room.players.map(p => ({ seat: p.seat, name: p.user.name, bot: !!p.bot }));
+  const names = [];
+  room.players.forEach(p => { names[p.seat] = p.user.name; });
+  const tokens = room.tokens || [];
+  const seats = room.players.map(p => ({ seat: p.seat, name: p.user.name, bot: !!p.bot, token: tokens[p.seat] || null }));
   for (const p of room.players) {
     if (p.bot) continue;
     send(p.ws, {
       type: 'room', code: room.code, game: room.game, seat: p.seat,
-      waiting: !room.started, names, seats,
+      waiting: !room.started, names, seats, tokens,
       max: maxSeats(room.game), started: !!room.started, host: room.players[0] ? room.players[0].seat : 0
     });
   }
@@ -1198,7 +1233,9 @@ function sendRoomInfo(room) {
 
 function sendState(room) {
   const eng = ENGINES[room.game];
-  const names = room.players.map(p => p.user.name);
+  const names = [];
+  room.players.forEach(p => { names[p.seat] = p.user.name; });
+  const tokens = room.tokens || [];
   const res = room.over ? eng.result(room.state) : null;
   const humans = room.players.filter(p => !p.bot).length;
   for (const p of room.players) {
@@ -1209,7 +1246,8 @@ function sendState(room) {
       game: room.game,
       seat: p.seat,
       names,
-      seats: room.players.map(pl => ({ seat: pl.seat, name: pl.user.name, bot: !!pl.bot })),
+      seats: room.players.map(pl => ({ seat: pl.seat, name: pl.user.name, bot: !!pl.bot, token: tokens[pl.seat] || null })),
+      tokens,
       view: eng.view(room.state, room.over),
       legal: room.over ? [] : eng.legal(room.state, p.seat),
       myTurn: !room.over && eng.current(room.state).includes(p.seat),
@@ -1253,6 +1291,7 @@ function scheduleBot(room) {
 }
 
 function startGame(room) {
+  reseat(room);
   room.state = ENGINES[room.game].init(room.players.length);
   room.over = false;
   room.rematch.clear();
@@ -1328,12 +1367,13 @@ async function handleMessage(ws, raw) {
     const withBot = msg.type === 'play_bot';
     const room = {
       code, game: msg.game, bot: withBot, solo: withBot,
-      players: [{ ws, user: sess.user, seat: 0, bot: false }],
+      players: [], tokens: [],
       state: ENGINES[msg.game].init(1), over: false, rematch: new Set(), started: false
     };
+    seatPlayer(room, { ws, user: sess.user, bot: false });
     // В монополии «с ботом» — полный стол: человек и три бота, в остальных играх один бот
     const bots = withBot ? (msg.game === 'monopoly' ? Math.min(BOTS_IN_GAME, maxSeats(msg.game) - 1) : 1) : 0;
-    for (let i = 1; i <= bots; i++) room.players.push({ ws: null, user: botUser(i - 1), seat: i, bot: true });
+    for (let i = 1; i <= bots; i++) seatPlayer(room, { ws: null, user: botUser(i - 1), bot: true });
     rooms.set(code, room);
     sess.roomCode = code;
     if (withBot) startGame(room);
@@ -1347,7 +1387,7 @@ async function handleMessage(ws, raw) {
       return send(ws, { type: 'error', message: 'Комната не найдена или заполнена' });
     }
     leaveRoom(ws);
-    room.players.push({ ws, user: sess.user, seat: room.players.length, bot: false });
+    seatPlayer(room, { ws, user: sess.user, bot: false });
     sess.roomCode = room.code;
     // в монополии создатель сам нажимает «Начать игру», чтобы собрать до четырёх человек
     if (room.game === 'monopoly') return sendRoomInfo(room);
@@ -1363,14 +1403,25 @@ async function handleMessage(ws, raw) {
 
   if (msg.type === 'rematch') return handleRematch(room, me.seat);
 
+  if (msg.type === 'set_token') {
+    if (room.game !== 'monopoly') return;
+    if (room.started) return send(ws, { type: 'error', message: 'Фигурку выбирают до начала партии' });
+    const token = String(msg.token || '');
+    if (!MON_TOKENS.includes(token)) return;
+    const taken = (room.tokens || []).some((t, seat) => t === token && seat !== me.seat);
+    if (taken) return send(ws, { type: 'error', message: 'Эта фигурка уже занята' });
+    room.tokens = room.tokens || [];
+    room.tokens[me.seat] = token;
+    return sendRoomInfo(room);
+  }
+
   if (msg.type === 'add_bot') {
     if (room.game !== 'monopoly') return;
     if (room.started) return send(ws, { type: 'error', message: 'Партия уже началась' });
     if (me.seat !== room.players[0].seat) return send(ws, { type: 'error', message: 'Место добивает создатель комнаты' });
     const max = maxSeats(room.game);
     if (room.players.length >= max) return send(ws, { type: 'error', message: 'Свободных мест нет' });
-    const seat = room.players.length;
-    room.players.push({ ws: null, user: botUser(seat - 1), seat, bot: true });
+    seatPlayer(room, { ws: null, user: botUser(room.players.length - 1), bot: true });
     room.bot = true;
     return sendRoomInfo(room);
   }

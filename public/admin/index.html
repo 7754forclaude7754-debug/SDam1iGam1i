@@ -87,6 +87,21 @@
   .top { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
   .btn.small { font-size: 13px; padding: 7px 12px; margin-top: 6px; }
   .counter { font-size: 13px; color: var(--on-surface-variant); text-align: right; margin-top: 6px; }
+
+  /* фильтр по игре */
+  .filters { display: flex; gap: 8px; overflow-x: auto; padding: 2px 2px 12px; align-items: center; }
+  .filters .label { font-size: 13px; color: var(--on-surface-variant); margin-right: 2px; white-space: nowrap; }
+  .fchip {
+    font: inherit; font-size: 13px; font-weight: 600; padding: 8px 14px; border: none; border-radius: 999px;
+    background: var(--surface-highest); color: var(--on-surface); cursor: pointer; white-space: nowrap;
+    transition: border-radius .3s var(--spring), transform .25s var(--spring), background-color .25s var(--emph);
+  }
+  .fchip.active { background: var(--primary); color: var(--on-primary); }
+  .fchip:active { transform: scale(.94); }
+  .hint { font-size: 13px; color: var(--on-surface-variant); margin: -4px 4px 12px; }
+  .dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; background: var(--primary); margin-right: 6px; vertical-align: 1px; }
+  .dot.idle { background: var(--on-surface-variant); opacity: .5; }
+  .live-empty { font-size: 14px; color: var(--on-surface-variant); }
 </style>
 </head>
 <body>
@@ -111,6 +126,8 @@
       </div>
     </div>
 
+    <div class="filters" id="filters"></div>
+
     <nav class="tabs">
       <button class="tab active" data-tab="overview" onclick="showTab('overview')">Обзор</button>
       <button class="tab" data-tab="users" onclick="showTab('users')">Пользователи</button>
@@ -122,7 +139,16 @@
     <!-- Обзор -->
     <section id="tab-overview" class="tabpane">
       <div class="card">
+        <div class="top" style="margin-bottom:12px">
+          <h2 style="margin:0">Столы сейчас</h2>
+          <button class="btn tonal small" onclick="loadTables()">Обновить</button>
+        </div>
+        <div class="stats" id="liveStats"></div>
+        <div class="scroll" style="margin-top:14px"><table id="liveTables"></table></div>
+      </div>
+      <div class="card">
         <h2>Общая статистика</h2>
+        <div class="hint" id="filterHint"></div>
         <div class="stats" id="totals"></div>
       </div>
       <div class="card">
@@ -177,7 +203,16 @@
 <script>
 const $ = id => document.getElementById(id);
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const GAME = { rps: 'КНБ', ttt: 'Крестики', chess: 'Шахматы', checkers: 'Шашки' };
+const GAME = {
+  monopoly: 'Монополия', arena: 'Арена башен', mines: 'Сапёр',
+  rps: 'КНБ', ttt: 'Крестики-нолики', chess: 'Шахматы', checkers: 'Шашки'
+};
+const GAME_ORDER = ['monopoly', 'chess', 'checkers', 'mines', 'arena', 'ttt', 'rps'];
+let filterGame = '';
+try { filterGame = localStorage.getItem('adminGame') || ''; } catch (e) {}
+const gameName = g => GAME[g] || g;
+// путь запроса с учётом выбранной игры
+const withGame = path => (filterGame ? path + (path.includes('?') ? '&' : '?') + 'game=' + encodeURIComponent(filterGame) : path);
 const fmt = ts => ts ? new Date(ts * 1000).toLocaleString('ru-RU', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '—';
 
 let token = localStorage.getItem('adminToken') || '';
@@ -225,9 +260,23 @@ function logout() {
 function openPanel() {
   $('login').classList.add('hidden');
   $('panel').classList.remove('hidden');
+  renderFilters();
   refresh();
   clearInterval(timer);
   timer = setInterval(() => { if (!document.hidden) refresh(); }, 30000);
+}
+
+function renderFilters() {
+  const chip = (g, label) => `<button class="fchip${filterGame === g ? ' active' : ''}" data-game="${g}" onclick="setGame('${g}')">${label}</button>`;
+  $('filters').innerHTML = '<span class="label">Игра:</span>' + chip('', 'Все') +
+    GAME_ORDER.map(g => chip(g, gameName(g))).join('');
+}
+
+function setGame(g) {
+  filterGame = g === filterGame ? '' : g;
+  try { localStorage.setItem('adminGame', filterGame); } catch (e) {}
+  renderFilters();
+  refresh();
 }
 
 function showTab(name) {
@@ -254,7 +303,7 @@ async function refresh() {
 }
 
 async function loadOverview() {
-  const d = await api('overview');
+  const d = await api(withGame('overview'));
   const t = d.totals;
   const cards = [
     ['Пользователей', t.users], ['Активны за сутки', t.activeDay],
@@ -262,15 +311,41 @@ async function loadOverview() {
     ['Записей результатов', t.results], ['Побед', t.wins], ['Поражений', t.losses], ['Ничьих', t.draws]
   ];
   $('totals').innerHTML = cards.map(([l, v]) => `<div class="stat"><div class="v">${v}</div><div class="l">${l}</div></div>`).join('');
+  $('filterHint').textContent = filterGame
+    ? `Записи партий показаны только по игре «${gameName(filterGame)}»; игроки, чаты и рассылки — по всем играм.`
+    : '';
+  if (d.live) renderLive(d.live);
   $('byGame').innerHTML = '<tr><th>Игра</th><th class="num">Записей</th><th class="num">Побед</th><th class="num">Поражений</th><th class="num">Ничьих</th></tr>' +
     (d.byGame.length ? d.byGame.map(g => `<tr><td>${GAME[g.game] || esc(g.game)}</td><td class="num">${g.total}</td><td class="num">${g.wins}</td><td class="num">${g.losses}</td><td class="num">${g.draws}</td></tr>`).join('')
       : '<tr><td colspan="5" class="muted">Партий пока нет</td></tr>');
 }
 
+function renderLive(d) {
+  const tiles = [
+    ['Столов всего', d.total], ['Играют сейчас', d.playing], ['Ждут соперника', d.waiting],
+    ['Людей за столами', d.humans], ['Ботов за столами', d.bots]
+  ];
+  const rows = d.tables.map(t => {
+    const status = t.over ? '<span class="chip">закончен</span>'
+      : t.started ? '<span class="chip"><span class="dot"></span>идёт</span>'
+      : '<span class="chip"><span class="dot idle"></span>ждёт</span>';
+    return `<tr><td><code>${esc(t.code)}</code></td><td>${esc(gameName(t.game))}</td><td>${esc(t.mode)}</td>` +
+      `<td class="num">${t.humans}</td><td class="num">${t.bots}</td><td>${status}</td>` +
+      `<td>${esc(t.names.join(', '))}</td></tr>`;
+  }).join('');
+  $('liveStats').innerHTML = tiles.map(([l, v]) => `<div class="stat"><div class="v">${v}</div><div class="l">${l}</div></div>`).join('');
+  const head = '<tr><th>Код</th><th>Игра</th><th>Режим</th><th class="num">Люди</th><th class="num">Боты</th><th>Статус</th><th>Кто за столом</th></tr>';
+  $('liveTables').innerHTML = head + (rows || '<tr><td colspan="7" class="live-empty">Сейчас никто не играет</td></tr>');
+}
+
+async function loadTables() {
+  try { renderLive(await api('tables')); } catch (e) { console.error('tables', e); }
+}
+
 let usersCache = {};
 
 async function loadUsers() {
-  const rows = await api('users');
+  const rows = await api(withGame('users'));
   usersCache = Object.fromEntries(rows.map(u => [u.id, u]));
   $('users').innerHTML = '<tr><th>Имя</th><th>ID</th><th>Последний визит</th><th class="num">Партий</th><th class="num">П / Пр / Н</th><th>Рассылка</th><th>Доступ</th></tr>' +
     (rows.length ? rows.map(u => {
@@ -303,7 +378,7 @@ async function setBan(id) {
 }
 
 async function loadRecent() {
-  const rows = await api('recent');
+  const rows = await api(withGame('recent'));
   $('recent').innerHTML = '<tr><th>Время</th><th>Игрок</th><th>Игра</th><th>Итог</th></tr>' +
     (rows.length ? rows.map(r => {
       const out = { win: 'победа', loss: 'поражение', draw: 'ничья' }[r.outcome] || r.outcome;

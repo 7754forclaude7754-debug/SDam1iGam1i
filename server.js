@@ -29,7 +29,7 @@ const START_TEXT = `Привет! 👋 Добро пожаловать в Мин
 Нажмите «Играть», создайте партию с ботом или комнату для друга.
 
 👨‍💻 Автор: @SDam1iG
-📅 Версия: 1.7
+📅 Версия: 1.8
 💬 Есть идея или нашли ошибку? Напишите автору.`;
 
 if (!DATABASE_URL) {
@@ -1173,6 +1173,34 @@ const sessions = new Map(); // ws -> { user, roomCode }
 
 function send(ws, msg) { if (ws && ws.readyState === 1) ws.send(JSON.stringify(msg)); }
 
+// что сейчас происходит на сервере: столы, люди, боты — для админки
+function liveTables() {
+  const tables = [];
+  for (const r of rooms.values()) {
+    const humans = r.players.filter(p => !p.bot).length;
+    const eng = ENGINES[r.game];
+    const cur = eng && r.state && !r.over ? eng.current(r.state) : [];
+    tables.push({
+      code: r.code, game: r.game, mode: r.solo ? 'с ботом' : 'по коду',
+      humans, bots: r.players.length - humans,
+      started: !!r.started, over: !!r.over,
+      turn: cur.length ? cur[0] : null,
+      names: r.players.map(p => p.user.name)
+    });
+  }
+  const byGame = {};
+  for (const t of tables) byGame[t.game] = (byGame[t.game] || 0) + 1;
+  return {
+    total: tables.length,
+    humans: tables.reduce((n, t) => n + t.humans, 0),
+    bots: tables.reduce((n, t) => n + t.bots, 0),
+    waiting: tables.filter(t => !t.started).length,
+    playing: tables.filter(t => t.started && !t.over).length,
+    finished: tables.filter(t => t.over).length,
+    byGame, tables
+  };
+}
+
 async function recordOutcome(room, res) {
   const t = unix();
   for (const p of room.players) {
@@ -1500,25 +1528,40 @@ async function handleAdminApi(req, res, url) {
   if (!exp || exp < Date.now()) return reply(401, { error: 'Войдите снова' });
 
   const t = unix();
+  // фильтр по игре: ?game=monopoly|chess|... (пусто — все игры)
+  const wanted = url.searchParams.get('game') || '';
+  const game = ENGINES[wanted] ? wanted : '';
+
+  if (req.method === 'GET' && route === 'tables') {
+    return reply(200, liveTables());
+  }
 
   if (req.method === 'GET' && route === 'overview') {
-    const totals = await one(`
+    const people = await one(`
       SELECT
         (SELECT COUNT(*) FROM users) AS users,
         (SELECT COUNT(*) FROM users WHERE last_seen > $1) AS "activeDay",
         (SELECT COUNT(*) FROM chats WHERE blocked = 0) AS chats,
-        (SELECT COUNT(*) FROM chats WHERE blocked = 1) AS blocked,
-        (SELECT COUNT(*) FROM results) AS results,
-        (SELECT COUNT(*) FROM results WHERE outcome = 'win') AS wins,
-        (SELECT COUNT(*) FROM results WHERE outcome = 'loss') AS losses,
-        (SELECT COUNT(*) FROM results WHERE outcome = 'draw') AS draws`, [t - 86400]);
+        (SELECT COUNT(*) FROM chats WHERE blocked = 1) AS blocked`, [t - 86400]);
+    const agg = await one(`
+      SELECT COUNT(*) AS results,
+        COALESCE(SUM(CASE WHEN outcome = 'win' THEN 1 ELSE 0 END), 0) AS wins,
+        COALESCE(SUM(CASE WHEN outcome = 'loss' THEN 1 ELSE 0 END), 0) AS losses,
+        COALESCE(SUM(CASE WHEN outcome = 'draw' THEN 1 ELSE 0 END), 0) AS draws
+      FROM results${game ? ' WHERE game = $1' : ''}`, game ? [game] : []);
+    const p0 = people || {}, a0 = agg || {};
+    const totals = {
+      users: p0.users ?? 0, activeDay: p0.activeDay ?? 0,
+      chats: p0.chats ?? 0, blocked: p0.blocked ?? 0,
+      results: a0.results ?? 0, wins: a0.wins ?? 0, losses: a0.losses ?? 0, draws: a0.draws ?? 0
+    };
     const byGame = await q(`
       SELECT game, COUNT(*) AS total,
         SUM(CASE WHEN outcome = 'win' THEN 1 ELSE 0 END) AS wins,
         SUM(CASE WHEN outcome = 'loss' THEN 1 ELSE 0 END) AS losses,
         SUM(CASE WHEN outcome = 'draw' THEN 1 ELSE 0 END) AS draws
-      FROM results GROUP BY game`);
-    return reply(200, { totals, byGame });
+      FROM results${game ? ' WHERE game = $1' : ''} GROUP BY game`, game ? [game] : []);
+    return reply(200, { totals, byGame, game, live: liveTables() });
   }
 
   if (req.method === 'GET' && route === 'users') {
@@ -1532,17 +1575,18 @@ async function handleAdminApi(req, res, url) {
         u.banned AS banned,
         CASE WHEN c.user_id IS NULL THEN 0 ELSE 1 END AS "hasChat"
       FROM users u
-      LEFT JOIN results r ON r.player_id = u.id
+      LEFT JOIN results r ON r.player_id = u.id${game ? ' AND r.game = $1' : ''}
       LEFT JOIN chats c ON c.user_id = u.id
       GROUP BY u.id, u.name, u.last_seen, u.banned, c.user_id, c.blocked
-      ORDER BY u.last_seen DESC NULLS LAST LIMIT 500`);
+      ORDER BY u.last_seen DESC NULLS LAST LIMIT 500`, game ? [game] : []);
     return reply(200, rows);
   }
 
   if (req.method === 'GET' && route === 'recent') {
     const rows = await q(`
       SELECT r.game, r.outcome, r.played_at, u.name FROM results r
-      JOIN users u ON u.id = r.player_id ORDER BY r.id DESC LIMIT 100`);
+      JOIN users u ON u.id = r.player_id${game ? ' WHERE r.game = $1' : ''}
+      ORDER BY r.id DESC LIMIT 100`, game ? [game] : []);
     return reply(200, rows);
   }
 

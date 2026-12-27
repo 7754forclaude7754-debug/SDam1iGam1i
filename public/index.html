@@ -134,7 +134,12 @@ h3 { margin: 10px 0 4px; font-size: 15px; font-weight: 700; }
 
 /* Меню */
 .games { display: grid; gap: 12px; }
-.gcard { border-radius: 28px; padding: 18px; box-shadow: var(--shadow); }
+.gcard {
+  border-radius: 28px; padding: 18px; box-shadow: var(--shadow);
+  /* отклик сразу, углы догоняют с небольшой задержкой — эффект «по нарастающей» */
+  transition: border-radius .42s var(--spring) 40ms, transform .18s var(--emph),
+    box-shadow .24s var(--emph);
+}
 .gcard.mines { background: var(--primary-container); color: var(--on-primary-container); }
 .gcard.arena { background: var(--tertiary-container); color: var(--on-tertiary-container); }
 .gcard.rps { background: var(--primary-container); color: var(--on-primary-container); }
@@ -152,7 +157,9 @@ h3 { margin: 10px 0 4px; font-size: 15px; font-weight: 700; }
   background: var(--tile-bg); color: var(--tile-fg);
   border-radius: 35%;
   box-shadow: 0 3px 10px rgba(46, 36, 64, .14);
-  transition: border-radius .55s var(--emph), transform .5s var(--spring), box-shadow .3s var(--emph);
+  /* короткий первый кадр (отклик), затем пружинное «проявление» углов */
+  transition: border-radius .34s var(--spring), transform .26s var(--spring),
+    box-shadow .22s var(--emph);
 }
 .gicon .m3i { width: 34px; height: 34px; vertical-align: 0; }
 .gcard.mines .gicon { --tile-bg: var(--primary); --tile-fg: var(--on-primary); }
@@ -163,14 +170,26 @@ h3 { margin: 10px 0 4px; font-size: 15px; font-weight: 700; }
 .gcard.ttt .gicon { --tile-bg: var(--tertiary); --tile-fg: var(--on-tertiary); }
 .gcard.chess .gicon { --tile-bg: var(--secondary); --tile-fg: var(--on-secondary); }
 .gcard.checkers .gicon { --tile-bg: var(--primary); --tile-fg: var(--on-primary); }
-/* M3 Expressive: форма «печенька» вместо squircle при взаимодействии */
+/* M3 Expressive: на наведении углы «проявляются» — скругление уходит от squircle к чёткому квадрату */
+@media (hover: hover) {
+  .gcard:hover { border-radius: 17px; transform: translateY(-3px); box-shadow: 0 10px 24px rgba(46, 36, 64, .16); }
+  .gcard:hover .gicon {
+    border-radius: 13%;
+    transform: rotate(-4deg) scale(1.09);
+    box-shadow: 0 7px 16px rgba(46, 36, 64, .2);
+  }
+}
+/* клавиатура ведёт себя как мышь */
+.gcard:focus-within { border-radius: 17px; }
+.gcard:focus-within .gicon { border-radius: 13%; transform: rotate(-4deg) scale(1.06); }
+/* нажатие: плитка собирается обратно в мягкий squircle — тактильный отклик */
+.gcard:active,
+.gcard:has(.btn:active) { transform: translateY(-1px) scale(.995); }
 .gcard:active .gicon,
 .gcard:has(.btn:active) .gicon {
-  border-radius: 42% 58% 38% 62% / 56% 40% 60% 44%;
-  transform: rotate(-6deg) scale(1.05);
-}
-@media (hover: hover) {
-  .gcard:hover .gicon { border-radius: 42% 58% 38% 62% / 56% 40% 60% 44%; transform: rotate(-6deg) scale(1.06); }
+  border-radius: 30%;
+  transform: rotate(0deg) scale(.93);
+  transition-duration: .12s;
 }
 .gtitle { font-size: 18px; font-weight: 700; }
 .gsub { font-size: 13px; opacity: .85; margin-top: 2px; }

@@ -1048,16 +1048,22 @@ function initIconShapes() {
   document.querySelectorAll('.gcard .gicon').forEach(el => {
     const card = el.closest('.gcard');
     let pressed = false;
-    applyShape(el, pickShape());                       // у каждой плитки сразу своя фигура
+    applyShape(el, null);                              // до наведения — обычный squircle
     if (!card) return;
-    // при наведении (и фокусе с клавиатуры) выпадает новая фигура по тем же шансам
+    // фигура с углами выпадает только при наведении или фокусе с клавиатуры
     card.addEventListener('mouseover', e => {
       if (!card.contains(e.relatedTarget)) applyShape(el, pickShape());
     });
+    card.addEventListener('mouseout', e => {
+      if (!card.contains(e.relatedTarget)) applyShape(el, null);   // ушли — снова squircle
+    });
     card.addEventListener('focusin', () => applyShape(el, pickShape()));
+    card.addEventListener('focusout', e => {
+      if (!card.contains(e.relatedTarget)) applyShape(el, null);
+    });
     card.addEventListener('pointerdown', () => { pressed = true; applyShape(el, null); });
     card.addEventListener('pointerup', () => { if (pressed) { pressed = false; applyShape(el, pickShape()); } });
-    card.addEventListener('pointerleave', () => { if (pressed) { pressed = false; applyShape(el, pickShape()); } });
+    card.addEventListener('pointerleave', () => { if (pressed) { pressed = false; applyShape(el, null); } });
   });
 }
 

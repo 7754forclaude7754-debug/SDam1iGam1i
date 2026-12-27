@@ -134,7 +134,12 @@ h3 { margin: 10px 0 4px; font-size: 15px; font-weight: 700; }
 
 /* Меню */
 .games { display: grid; gap: 12px; }
-.gcard { border-radius: 28px; padding: 18px; box-shadow: var(--shadow); }
+.gcard {
+  border-radius: 28px; padding: 18px; box-shadow: var(--shadow);
+  /* отклик сразу, углы догоняют с небольшой задержкой — эффект «по нарастающей» */
+  transition: border-radius .42s var(--spring) 40ms, transform .18s var(--emph),
+    box-shadow .24s var(--emph);
+}
 .gcard.mines { background: var(--primary-container); color: var(--on-primary-container); }
 .gcard.arena { background: var(--tertiary-container); color: var(--on-tertiary-container); }
 .gcard.rps { background: var(--primary-container); color: var(--on-primary-container); }
@@ -150,9 +155,11 @@ h3 { margin: 10px 0 4px; font-size: 15px; font-weight: 700; }
   position: relative; flex: 0 0 60px; width: 60px; height: 60px;
   display: grid; place-items: center;
   background: var(--tile-bg); color: var(--tile-fg);
-  border-radius: 35%;
-  box-shadow: 0 3px 10px rgba(46, 36, 64, .14);
-  transition: border-radius .55s var(--emph), transform .5s var(--spring), box-shadow .3s var(--emph);
+  border-radius: 35%;   /* запасная форма, если нет clip-path или JS */
+  filter: drop-shadow(0 3px 5px rgba(46, 36, 64, .16));
+  /* контур перетекает в новую фигуру с пружиной */
+  transition: clip-path .34s var(--spring), border-radius .34s var(--spring),
+    transform .26s var(--spring), filter .22s var(--emph);
 }
 .gicon .m3i { width: 34px; height: 34px; vertical-align: 0; }
 .gcard.mines .gicon { --tile-bg: var(--primary); --tile-fg: var(--on-primary); }
@@ -163,14 +170,25 @@ h3 { margin: 10px 0 4px; font-size: 15px; font-weight: 700; }
 .gcard.ttt .gicon { --tile-bg: var(--tertiary); --tile-fg: var(--on-tertiary); }
 .gcard.chess .gicon { --tile-bg: var(--secondary); --tile-fg: var(--on-secondary); }
 .gcard.checkers .gicon { --tile-bg: var(--primary); --tile-fg: var(--on-primary); }
-/* M3 Expressive: форма «печенька» вместо squircle при взаимодействии */
+/* M3 Expressive: на наведении углы «проявляются» — скругление уходит от squircle к чёткому квадрату */
+@media (hover: hover) {
+  .gcard:hover { border-radius: 17px; transform: translateY(-3px); box-shadow: 0 10px 24px rgba(46, 36, 64, .16); }
+  .gcard:hover .gicon {
+    transform: rotate(-3deg) scale(1.09);
+    filter: drop-shadow(0 6px 10px rgba(46, 36, 64, .22));
+  }
+}
+/* клавиатура ведёт себя как мышь */
+.gcard:focus-within { border-radius: 17px; }
+.gcard:focus-within .gicon { transform: rotate(-3deg) scale(1.06); }
+/* нажатие: плитка сжимается и сбрасывает форму в мягкий squircle — тактильный отклик */
+.gcard:active,
+.gcard:has(.btn:active) { transform: translateY(-1px) scale(.995); }
 .gcard:active .gicon,
 .gcard:has(.btn:active) .gicon {
-  border-radius: 42% 58% 38% 62% / 56% 40% 60% 44%;
-  transform: rotate(-6deg) scale(1.05);
-}
-@media (hover: hover) {
-  .gcard:hover .gicon { border-radius: 42% 58% 38% 62% / 56% 40% 60% 44%; transform: rotate(-6deg) scale(1.06); }
+  border-radius: 35%;
+  transform: rotate(0deg) scale(.93);
+  transition-duration: .12s;
 }
 .gtitle { font-size: 18px; font-weight: 700; }
 .gsub { font-size: 13px; opacity: .85; margin-top: 2px; }
@@ -953,6 +971,104 @@ let arSel = null;
 function arPass() {
   if (G && G.game === 'arena' && G.myTurn) move({ pass: true });
 }
+
+// ---- Формы плиток: разное число углов с разным шансом ----
+// Референс: «печенье» (12 долей), «клевер» (4 доли), «вспышка» (10 лучей).
+// shapes:start
+// чем больше углов — тем реже фигура выпадает
+const GICON_SHAPES = [
+  { name: 'клевер', corners: 4, weight: 35, amp: .26, round: 1 },     // четыре доли
+  { name: 'гекс', corners: 6, weight: 25, amp: .16, round: 1 },       // шесть долей
+  { name: 'звезда', corners: 8, weight: 20, amp: .18, round: 0 },     // восемь лучей
+  { name: 'вспышка', corners: 10, weight: 13, amp: .20, round: 0 },   // частые острые лучи
+  { name: 'печенье', corners: 12, weight: 7, amp: .10, round: 1 }     // волнистый круг
+];
+const SHAPE_POINTS = 72;   // точек в контуре — одинаково у всех фигур, чтобы CSS плавно перетекал
+
+// взвешенный выбор: у каждой фигуры свой шанс
+function pickShape(rnd) {
+  const total = GICON_SHAPES.reduce((sum, sh) => sum + sh.weight, 0);
+  let r = (typeof rnd === 'function' ? rnd() : Math.random()) * total;
+  for (const sh of GICON_SHAPES) { r -= sh.weight; if (r < 0) return sh; }
+  return GICON_SHAPES[GICON_SHAPES.length - 1];
+}
+
+// скруглённый квадрат — базовая форма плитки (аналог border-radius: 35%)
+function superRadius(angle, m) {
+  const c = Math.abs(Math.cos(angle)), s = Math.abs(Math.sin(angle));
+  return 1 / Math.pow(Math.pow(c, m) + Math.pow(s, m), 1 / m);
+}
+
+// радиус контура (0..1) для угла: без фигуры — скруглённый квадрат
+function shapeRadius(angle, spec) {
+  if (!spec) return superRadius(angle, 4.2);
+  if (spec.round) {
+    const wave = .5 + .5 * Math.cos(spec.corners * angle);          // плавные доли
+    return 1 - spec.amp + spec.amp * wave;
+  }
+  const spike = Math.pow(Math.abs(Math.cos(spec.corners * angle / 2)), 2.4); // острые лучи
+  return 1 - spec.amp + spec.amp * spike;
+}
+
+const SHAPE_CACHE = new Map();
+function shapePolygon(spec) {
+  const key = spec ? spec.name : 'base';
+  if (SHAPE_CACHE.has(key)) return SHAPE_CACHE.get(key);
+  const units = [];
+  let max = 0;
+  for (let i = 0; i < SHAPE_POINTS; i++) {
+    const a = (Math.PI * 2 * i) / SHAPE_POINTS;
+    const r = shapeRadius(a, spec);
+    if (r > max) max = r;
+    units.push([r * Math.cos(a), r * Math.sin(a)]);
+  }
+  // вписываем фигуру в квадрат плитки: она должна касаться краёв, а не висеть в круге
+  const span = units.reduce((m, [u, v]) => Math.max(m, Math.abs(u), Math.abs(v)), 0) || 1;
+  const pts = units.map(([u, v]) =>
+    `${(50 + (50 * u) / span).toFixed(2)}% ${(50 + (50 * v) / span).toFixed(2)}%`);
+  const poly = `polygon(${pts.join(', ')})`;
+  SHAPE_CACHE.set(key, poly);
+  return poly;
+}
+
+// отдельные случайные фигуры для проверок и отладки
+window.__shapes = { list: GICON_SHAPES, pick: pickShape, polygon: shapePolygon, points: SHAPE_POINTS, radius: shapeRadius };
+// shapes:end
+
+const reduceMotion = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+function applyShape(el, spec) {
+  if (!el) return;
+  el.style.clipPath = shapePolygon(spec);
+  if (spec) el.dataset.corners = String(spec.corners);
+  else delete el.dataset.corners;
+}
+
+function initIconShapes() {
+  if (reduceMotion || typeof document === 'undefined') return;
+  document.querySelectorAll('.gcard .gicon').forEach(el => {
+    const card = el.closest('.gcard');
+    let pressed = false;
+    applyShape(el, null);                              // до наведения — обычный squircle
+    if (!card) return;
+    // фигура с углами выпадает только при наведении или фокусе с клавиатуры
+    card.addEventListener('mouseover', e => {
+      if (!card.contains(e.relatedTarget)) applyShape(el, pickShape());
+    });
+    card.addEventListener('mouseout', e => {
+      if (!card.contains(e.relatedTarget)) applyShape(el, null);   // ушли — снова squircle
+    });
+    card.addEventListener('focusin', () => applyShape(el, pickShape()));
+    card.addEventListener('focusout', e => {
+      if (!card.contains(e.relatedTarget)) applyShape(el, null);
+    });
+    card.addEventListener('pointerdown', () => { pressed = true; applyShape(el, null); });
+    card.addEventListener('pointerup', () => { if (pressed) { pressed = false; applyShape(el, pickShape()); } });
+    card.addEventListener('pointerleave', () => { if (pressed) { pressed = false; applyShape(el, null); } });
+  });
+}
+
+initIconShapes();
 
 // ---- Монополия ----
 let moNames = {}; // место -> имя игрока

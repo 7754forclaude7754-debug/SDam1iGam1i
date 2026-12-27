@@ -975,12 +975,13 @@ function arPass() {
 // ---- Формы плиток: разное число углов с разным шансом ----
 // Референс: «печенье» (12 долей), «клевер» (4 доли), «вспышка» (10 лучей).
 // shapes:start
+// чем больше углов — тем реже фигура выпадает
 const GICON_SHAPES = [
-  { name: 'печенье', corners: 12, weight: 30, amp: .10, round: 1 },   // волнистый круг
-  { name: 'вспышка', corners: 10, weight: 25, amp: .20, round: 0 },   // частые острые лучи
-  { name: 'клевер', corners: 4, weight: 20, amp: .26, round: 1 },     // четыре доли
-  { name: 'звезда', corners: 8, weight: 15, amp: .18, round: 0 },     // восемь лучей
-  { name: 'гекс', corners: 6, weight: 10, amp: .16, round: 1 }        // шесть долей
+  { name: 'клевер', corners: 4, weight: 35, amp: .26, round: 1 },     // четыре доли
+  { name: 'гекс', corners: 6, weight: 25, amp: .16, round: 1 },       // шесть долей
+  { name: 'звезда', corners: 8, weight: 20, amp: .18, round: 0 },     // восемь лучей
+  { name: 'вспышка', corners: 10, weight: 13, amp: .20, round: 0 },   // частые острые лучи
+  { name: 'печенье', corners: 12, weight: 7, amp: .10, round: 1 }     // волнистый круг
 ];
 const SHAPE_POINTS = 72;   // точек в контуре — одинаково у всех фигур, чтобы CSS плавно перетекал
 

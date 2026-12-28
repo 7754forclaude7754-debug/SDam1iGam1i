@@ -187,6 +187,7 @@ h3 { margin: 10px 0 4px; font-size: 15px; font-weight: 700; }
 .gcard.checkers { background: var(--surface-highest); color: var(--on-surface); }
 .gcard.sea { background: var(--primary-container); color: var(--on-primary-container); }
 .gcard.uno { background: var(--secondary-container); color: var(--on-secondary-container); }
+.gcard.domino { background: var(--surface-highest); color: var(--on-surface); }
 .ghead { display: flex; align-items: center; gap: 14px; }
 
 /* Плитка-иконка: тональный контейнер, форма «squircle» с морфингом при нажатии */
@@ -213,6 +214,7 @@ h3 { margin: 10px 0 4px; font-size: 15px; font-weight: 700; }
 .gcard.checkers .gicon { --tile-bg: var(--primary); --tile-fg: var(--on-primary); }
 .gcard.sea .gicon { --tile-bg: var(--primary); --tile-fg: var(--on-primary); }
 .gcard.uno .gicon { --tile-bg: var(--secondary); --tile-fg: var(--on-secondary); }
+.gcard.domino .gicon { --tile-bg: var(--primary); --tile-fg: var(--on-primary); }
 /* M3 Expressive: на наведении углы «проявляются» — скругление уходит от squircle к чёткому квадрату */
 @media (hover: hover) {
   .gcard:hover {
@@ -338,6 +340,34 @@ h3 { margin: 10px 0 4px; font-size: 15px; font-weight: 700; }
   .unoCard .unoVal { font-size: 22px; }
   .unoBacks { min-height: 80px; }
   .unoBacks .unoCard { margin-left: -36px; }
+}
+
+/* Домино */
+.domWrap { display: flex; flex-direction: column; gap: 12px; }
+.domLabel { font-size: 12.5px; letter-spacing: .02em; color: var(--on-surface-variant); text-transform: uppercase; }
+.domRow { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.domBacks { display: flex; gap: 4px; flex-wrap: wrap; }
+.domBoard { display: flex; gap: 5px; align-items: center; overflow-x: auto; padding: 12px 4px; min-height: 76px;
+  border-radius: 14px; background: var(--surface-high); }
+.domHint { font-size: 13.5px; color: var(--on-surface-variant); padding: 0 8px; }
+.domTile { display: flex; flex: 0 0 auto; background: #f7f3e8; color: #23231e; border-radius: 9px;
+  box-shadow: 0 3px 9px rgba(0, 0, 0, .22), inset 0 0 0 1px rgba(0, 0, 0, .12); transition: transform .16s ease, box-shadow .16s ease, filter .16s ease; }
+.domHalf { width: 27px; height: 50px; display: grid; grid-template-columns: repeat(3, 1fr); grid-template-rows: repeat(3, 1fr);
+  gap: 1px; padding: 5px; }
+.domHalf + .domHalf { border-left: 2px solid rgba(35, 35, 30, .55); }
+.domPip { width: 5px; height: 5px; border-radius: 50%; background: currentColor; align-self: center; justify-self: center; }
+.domTile.back { width: 22px; height: 50px; background: repeating-linear-gradient(135deg, var(--surface-highest) 0 6px, var(--surface-high) 6px 12px); }
+.domTile.playable { cursor: pointer; }
+.domTile.playable:hover { transform: translateY(-8px); box-shadow: 0 9px 16px rgba(0, 0, 0, .3); }
+.domTile.dim { filter: saturate(.5) brightness(.9); opacity: .78; }
+.domHand { display: flex; gap: 8px; overflow-x: auto; padding: 10px 2px 4px; }
+.domSlot { display: flex; flex-direction: column; align-items: center; gap: 5px; }
+.domChoices { display: flex; gap: 4px; }
+.domChoices button { border: 0; border-radius: 999px; padding: 4px 8px; font-size: 11.5px; font-weight: 700; cursor: pointer;
+  background: var(--surface-highest); color: var(--on-surface); }
+@media (max-width: 520px) {
+  .domHalf { width: 23px; height: 44px; padding: 4px; }
+  .domPip { width: 4px; height: 4px; }
 }
 
 /* Статистика */
@@ -647,6 +677,16 @@ h3 { margin: 10px 0 4px; font-size: 15px; font-weight: 700; }
           d="M12 3.1a2.9 2.9 0 0 1 1.8 5.2c1.2.8 2 2.1 2 3.6 0 1.7-1 3.1-2.4 3.7l1 2.8H9.6l1-2.8A4 4 0 0 1 8.2 11.9c0-1.5.8-2.8 2-3.6A2.9 2.9 0 0 1 12 3.1Z"/>
     <path fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" d="M6.6 20.7h10.8"/>
   </symbol>
+  <symbol id="i-domino" viewBox="0 0 24 24">
+    <g fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+      <rect x="3.5" y="3.5" width="17" height="17" rx="3"/>
+      <path d="M3.5 12h17"/>
+    </g>
+    <g fill="currentColor">
+      <circle cx="8.2" cy="7.7" r="1.35"/><circle cx="15.8" cy="7.7" r="1.35"/>
+      <circle cx="8.2" cy="16.3" r="1.35"/><circle cx="12" cy="16.3" r="1.35"/><circle cx="15.8" cy="16.3" r="1.35"/>
+    </g>
+  </symbol>
   <symbol id="i-cards" viewBox="0 0 24 24">
     <g fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
       <rect x="3" y="6" width="9" height="13" rx="2"/>
@@ -885,6 +925,13 @@ h3 { margin: 10px 0 4px; font-size: 15px; font-weight: 700; }
           <button class="btn" onclick="createRoom('uno')">С другом</button>
         </div>
       </div>
+      <div class="gcard domino">
+        <div class="ghead"><div class="gicon"><svg class="m3i" aria-hidden="true" focusable="false"><use href="#i-domino"></use></svg></div><div><div class="gtitle">Домино</div><div class="gsub">Камни 0–6, базар и «рыба»</div></div></div>
+        <div class="gactions">
+          <button class="btn tonal" onclick="playBot('domino')">С ботом</button>
+          <button class="btn" onclick="createRoom('domino')">С другом</button>
+        </div>
+      </div>
       <div class="gcard chess">
         <div class="ghead"><div class="gicon"><svg class="m3i" aria-hidden="true" focusable="false"><use href="#i-pawn"></use></svg></div><div><div class="gtitle">Шахматы</div><div class="gsub">Классика, рокировка, превращение пешки</div></div></div>
         <div class="gactions">
@@ -1002,6 +1049,25 @@ h3 { margin: 10px 0 4px; font-size: 15px; font-weight: 700; }
           </div>
         </div>
       </div>
+      <div id="dominoArea" class="hidden">
+        <div class="domWrap">
+          <div>
+            <div class="domLabel">Соперник</div>
+            <div class="domRow">
+              <div class="domBacks" id="domBacks"></div>
+              <div class="domLabel" id="domEnemyCount"></div>
+            </div>
+          </div>
+          <div class="domBoard" id="domBoard"></div>
+          <div class="domRow">
+            <button class="btn tonal small" id="domBoneyard" onclick="dominoDraw()">Базар</button>
+            <button class="btn tonal small" id="domPass" onclick="dominoPass()">Пропустить</button>
+            <div class="domLabel" id="domEnds"></div>
+          </div>
+          <div class="domLabel">Ваша рука</div>
+          <div class="domHand" id="domHand"></div>
+        </div>
+      </div>
 
       <div class="overlay hidden" id="overlay">
         <div class="ovbox">
@@ -1051,10 +1117,10 @@ function icon(name, cls) {
     '<use href="#i-' + name + '"></use></svg>';
 }
 initTheme();
-const GAMES = { monopoly: 'Монополия', arena: 'Арена башен', mines: 'Сапёр вдвоём', rps: 'Камень, ножницы, бумага', ttt: 'Крестики-нолики', chess: 'Шахматы', checkers: 'Шашки', sea: 'Морской бой', uno: 'Уно' };
+const GAMES = { monopoly: 'Монополия', arena: 'Арена башен', mines: 'Сапёр вдвоём', rps: 'Камень, ножницы, бумага', ttt: 'Крестики-нолики', chess: 'Шахматы', checkers: 'Шашки', sea: 'Морской бой', uno: 'Уно', domino: 'Домино' };
 const trip = (w, l, d) =>
   `<span class="trip"><b class="w">${w}</b><span class="s">/</span><b class="l">${l}</b><span class="s">/</span><b>${d}</b></span>`;
-const SHORT = { monopoly: 'Монополия', arena: 'Арена', mines: 'Сапёр', rps: 'КНБ', ttt: 'Крестики', chess: 'Шахматы', checkers: 'Шашки', sea: 'Морской бой', uno: 'Уно' };
+const SHORT = { monopoly: 'Монополия', arena: 'Арена', mines: 'Сапёр', rps: 'КНБ', ttt: 'Крестики', chess: 'Шахматы', checkers: 'Шашки', sea: 'Морской бой', uno: 'Уно', domino: 'Домино' };
 const RPS_NAME = { rock: 'Камень', scissors: 'Ножницы', paper: 'Бумага' };
 const GLYPH = { k: '♚', q: '♛', r: '♜', b: '♝', n: '♞', p: '♟' };
 
@@ -1691,9 +1757,10 @@ function renderGame() {
   if (!G) return;
   $('gameTitle').textContent = GAMES[G.game];
   $('rpsArea').classList.toggle('hidden', G.game !== 'rps');
-  $('gridArea').classList.toggle('hidden', G.game === 'rps' || G.game === 'monopoly' || G.game === 'sea' || G.game === 'uno');
+  $('gridArea').classList.toggle('hidden', G.game === 'rps' || G.game === 'monopoly' || G.game === 'sea' || G.game === 'uno' || G.game === 'domino');
   $('seaArea').classList.toggle('hidden', G.game !== 'sea');
   $('unoArea').classList.toggle('hidden', G.game !== 'uno');
+  $('dominoArea').classList.toggle('hidden', G.game !== 'domino');
   $('flagBtn').classList.toggle('hidden', G.game !== 'mines');
   $('arBar').classList.toggle('hidden', G.game !== 'arena');
   $('monoArea').classList.toggle('hidden', G.game !== 'monopoly');
@@ -1704,6 +1771,7 @@ function renderGame() {
   else if (G.game === 'mines') renderMines();
   else if (G.game === 'sea') renderSea();
   else if (G.game === 'uno') renderUno();
+  else if (G.game === 'domino') renderDomino();
   else if (G.game === 'rps') renderRps();
   else if (G.game === 'ttt') renderTtt();
   else if (G.game === 'chess') renderChess();
@@ -2044,6 +2112,111 @@ function renderUno() {
     : G.myTurn ? 'Ваш ход: выберите карту'
     : 'Ход соперника';
   $('mark').textContent = `В руке: ${v.myCount} · У соперника: ${v.enemyCount}`;
+  renderOverlay();
+}
+
+// ---- Домино ----
+// раскладка точек на половине камня (сетка 3×3)
+const DOM_PIPS = { 0: [], 1: [4], 2: [0, 8], 3: [0, 4, 8], 4: [0, 2, 6, 8], 5: [0, 2, 4, 6, 8], 6: [0, 2, 3, 5, 6, 8] };
+
+function domStonesWord(n) {
+  const a = Math.abs(n) % 100, b = a % 10;
+  if (a > 10 && a < 20) return 'камней';
+  if (b === 1) return 'камень';
+  if (b >= 2 && b <= 4) return 'камня';
+  return 'камней';
+}
+
+function dominoNode(tile, cls) {
+  const el = document.createElement('div');
+  el.className = 'domTile' + (cls ? ' ' + cls : '');
+  for (const n of [tile.a, tile.b]) {
+    const half = document.createElement('div');
+    half.className = 'domHalf';
+    const dots = DOM_PIPS[n] || [];
+    for (let i = 0; i < 9; i++) {
+      const cell = document.createElement('span');
+      if (dots.includes(i)) cell.className = 'domPip';
+      half.appendChild(cell);
+    }
+    el.appendChild(half);
+  }
+  return el;
+}
+
+function dominoDraw() { move({ kind: 'draw' }); }
+function dominoPass() { move({ kind: 'pass' }); }
+function dominoPlay(i, end) { move({ kind: 'play', i, end }); }
+
+function renderDomino() {
+  const v = G.view;
+
+  // стол
+  const board = $('domBoard');
+  board.innerHTML = '';
+  if (!v.board.length) {
+    const hint = document.createElement('div');
+    hint.className = 'domHint';
+    hint.textContent = 'Стол пуст — ставьте любой камень';
+    board.appendChild(hint);
+  } else {
+    v.board.forEach(tile => board.appendChild(dominoNode(tile)));
+  }
+  $('domEnds').textContent = v.board.length ? `Концы: ${v.ends[0]} и ${v.ends[1]}` : '';
+
+  // рука соперника: только рубашки и очки
+  const backs = $('domBacks');
+  backs.innerHTML = '';
+  for (let i = 0; i < Math.min(v.enemyCount, 10); i++) {
+    const b = document.createElement('div');
+    b.className = 'domTile back';
+    backs.appendChild(b);
+  }
+  $('domEnemyCount').textContent = `${v.enemyCount} ${domStonesWord(v.enemyCount)} · ${v.enemyPips} очк.`;
+
+  // своя рука
+  const legal = G.legal || [];
+  const hand = $('domHand');
+  hand.innerHTML = '';
+  v.hand.forEach((tile, i) => {
+    const moves = legal.filter(m => m.kind === 'play' && m.i === i);
+    const slot = document.createElement('div');
+    slot.className = 'domSlot';
+    const el = dominoNode(tile, moves.length ? 'playable' : (G.myTurn ? 'dim' : ''));
+    el.dataset.i = i;
+    if (moves.length === 1) {
+      el.setAttribute('role', 'button');
+      el.onclick = () => dominoPlay(i, moves[0].end);
+    }
+    slot.appendChild(el);
+    if (moves.length === 2) {
+      // камень подходит к обоим концам — пусть игрок выберет сторону
+      const choose = document.createElement('div');
+      choose.className = 'domChoices';
+      const left = document.createElement('button');
+      left.textContent = '\u25c0 слева';
+      left.onclick = () => dominoPlay(i, 'l');
+      const right = document.createElement('button');
+      right.textContent = 'справа \u25b6';
+      right.onclick = () => dominoPlay(i, 'r');
+      choose.appendChild(left);
+      choose.appendChild(right);
+      slot.appendChild(choose);
+    }
+    hand.appendChild(slot);
+  });
+
+  // базар и пропуск
+  $('domBoneyard').disabled = !v.canDraw;
+  $('domBoneyard').textContent = `Базар: ${v.boneyardCount}`;
+  $('domPass').disabled = !v.canPass;
+
+  $('prompt').textContent = G.over ? ''
+    : !G.myTurn ? 'Ход соперника'
+    : v.playable.length ? 'Ваш ход: выберите камень'
+    : v.canDraw ? 'Подходящих камней нет — берите из базара'
+    : 'Ходов нет — пропустите';
+  $('mark').textContent = `В руке: ${v.myCount} (${v.myPips}) · У соперника: ${v.enemyCount} · В базаре: ${v.boneyardCount}`;
   renderOverlay();
 }
 

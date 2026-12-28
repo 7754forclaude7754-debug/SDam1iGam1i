@@ -25,13 +25,14 @@ const START_TEXT = `Привет! 👋 Добро пожаловать в Мин
 ❌ Крестики-нолики
 ⚓ Морской бой — скрытые флоты, выстрел за выстрелом
 🃏 Уно — карты, цвета и «+4» для соперника
+🁣 Домино — камни 0–6, базар и «рыба»
 ♞ Шахматы
 ⛂ Шашки
 
 Нажмите «Играть», создайте партию с ботом или комнату для друга.
 
 👨‍💻 Автор: @SDam1iG
-📅 Версия: 1.20
+📅 Версия: 1.21
 💬 Есть идея или нашли ошибку? Напишите автору.`;
 
 if (!DATABASE_URL) {
@@ -1050,6 +1051,162 @@ const UNO = {
 };
 // uno:end
 
+// ---- Домино: набор 0–6 (28 камней), базар, «рыба» ----
+// domino:start
+const DOM_MAX = 6;                                  // камни 0–0 … 6–6
+const DOM_HAND = 7;                                  // по семь камней на руки
+
+function dominoSet() {
+  const set = [];
+  for (let a = 0; a <= DOM_MAX; a++) for (let b = a; b <= DOM_MAX; b++) set.push({ a, b });
+  return set;
+}
+
+function dominoShuffle(arr, rnd = Math.random) {
+  const a = arr.slice();
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = Math.floor(rnd() * (i + 1));
+    [a[i], a[j]] = [a[j], a[i]];
+  }
+  return a;
+}
+
+const domPips = tiles => tiles.reduce((sum, t) => sum + t.a + t.b, 0);
+// какие концы подходят камню: пустой стол принимает любой камень
+function dominoEndsFor(tile, s) {
+  if (!s.board.length) return ['l'];
+  const out = [];
+  if (tile.a === s.ends[0] || tile.b === s.ends[0]) out.push('l');
+  if (tile.a === s.ends[1] || tile.b === s.ends[1]) out.push('r');
+  return out;
+}
+
+const DOMINO = {
+  init: () => {
+    const deck = dominoShuffle(dominoSet());
+    const hands = [deck.slice(0, DOM_HAND), deck.slice(DOM_HAND, DOM_HAND * 2)];
+    return {
+      board: [], ends: [null, null],
+      hands, boneyard: deck.slice(DOM_HAND * 2),
+      turn: 0, over: false, winner: null, last: null
+    };
+  },
+
+  current: s => (s.over ? [] : [s.turn]),
+
+  legal(s, seat) {
+    if (s.over || s.turn !== seat) return [];
+    const out = [];
+    s.hands[seat].forEach((tile, i) => {
+      for (const end of dominoEndsFor(tile, s)) out.push({ kind: 'play', i, end });
+    });
+    if (out.length) return out;
+    // нечем ходить: сначала базар, когда он пуст — пропуск
+    return s.boneyard.length ? [{ kind: 'draw' }] : [{ kind: 'pass' }];
+  },
+
+  apply(s, seat, mv) {
+    if (!mv || s.over || s.turn !== seat) return null;
+    const other = 1 - seat;
+
+    if (mv.kind === 'draw') {
+      if (s.boneyard.length === 0) return null;
+      if (DOMINO.legal(s, seat).some(m => m.kind === 'play')) return null;   // есть чем играть — базар не нужен
+      const boneyard = s.boneyard.slice();
+      const tile = boneyard.pop();
+      const hands = s.hands.slice();
+      hands[seat] = s.hands[seat].concat([tile]);
+      return { ...s, boneyard, hands, last: { seat, tile, drawn: true } };
+    }
+
+    if (mv.kind === 'pass') {
+      if (s.boneyard.length) return null;                                  // пока есть базар, пропускать нельзя
+      if (DOMINO.legal(s, seat).some(m => m.kind === 'play')) return null;
+      // «рыба»: если и сопернику нечем ходить — считаем очки
+      const blocked = !DOMINO.legal({ ...s, turn: other }, other).some(m => m.kind === 'play');
+      if (blocked) {
+        const mine = domPips(s.hands[seat]), theirs = domPips(s.hands[other]);
+        const winner = mine === theirs ? 'draw' : (mine < theirs ? seat : other);
+        return { ...s, over: true, winner, last: { seat, pass: true } };
+      }
+      return { ...s, turn: other, last: { seat, pass: true } };
+    }
+
+    if (mv.kind !== 'play') return null;
+    const tile = s.hands[seat][mv.i];
+    if (!tile) return null;
+    const ends = dominoEndsFor(tile, s);
+    if (!ends.includes(mv.end)) return null;
+
+    const hand = s.hands[seat].slice(0, mv.i).concat(s.hands[seat].slice(mv.i + 1));
+    const hands = s.hands.slice();
+    hands[seat] = hand;
+
+    let board = s.board.slice();
+    let [left, right] = s.board.length ? s.ends : [null, null];
+    let placed;
+    if (!s.board.length) {
+      placed = { a: tile.a, b: tile.b };
+      board = [placed];
+      left = tile.a; right = tile.b;
+    } else if (mv.end === 'l') {
+      // приставляем слева: к концу должен смотреть один из камней, наружу — второй
+      const out = tile.a === left ? tile.b : tile.a;
+      placed = { a: out, b: left };
+      board = [placed].concat(board);
+      left = out;
+    } else {
+      const out = tile.a === right ? tile.b : tile.a;
+      placed = { a: right, b: out };
+      board = board.concat([placed]);
+      right = out;
+    }
+
+    const st = { ...s, board, ends: [left, right], hands, turn: other, last: { seat, tile: placed, end: s.board.length ? mv.end : 'l' } };
+    if (!hand.length) return { ...st, over: true, winner: seat };
+    return st;
+  },
+
+  result: s => (s.over ? { winner: s.winner } : null),
+
+  bot(s, seat) {
+    if (s.over) return undefined;
+    const legal = DOMINO.legal(s, seat);
+    const play = legal.filter(m => m.kind === 'play');
+    if (!play.length) return legal[0];                 // добор или пропуск
+    // сбрасываем самые тяжёлые камни, при равенстве — первый подходящий
+    play.sort((x, y) => {
+      const tx = s.hands[seat][x.i], ty = s.hands[seat][y.i];
+      return (ty.a + ty.b) - (tx.a + tx.b);
+    });
+    return play[0];
+  },
+
+  view(s, over, seat = 0) {
+    const other = 1 - seat;
+    const hand = s.hands[seat] || [];
+    const myLegal = s.over ? [] : DOMINO.legal(s, seat);
+    return {
+      board: s.board,
+      ends: s.ends,
+      hand,
+      playable: myLegal.filter(m => m.kind === 'play'),
+      canDraw: myLegal.some(m => m.kind === 'draw'),
+      canPass: myLegal.some(m => m.kind === 'pass'),
+      myCount: hand.length,
+      enemyCount: s.hands[other].length,
+      myPips: domPips(hand),
+      enemyPips: domPips(s.hands[other]),
+      boneyardCount: s.boneyard.length,
+      turn: s.turn,
+      last: s.last,
+      over: s.over,
+      winner: s.winner
+    };
+  }
+};
+// domino:end
+
 // ---- Арена башен: карточная битва на поле 9x16 ----
 // У каждого игрока три башни: главная (king) и две боковые (princess).
 // Игрок ставит карту на свою половину поля, бойцы идут к башням соперника и атакуют.
@@ -1569,7 +1726,7 @@ const MON = {
   }
 };
 
-const ENGINES = { rps: RPS, ttt: TTT, chess: CH, checkers: CK, mines: MINES, arena: ARENA, monopoly: MON, sea: SEA, uno: UNO };
+const ENGINES = { rps: RPS, ttt: TTT, chess: CH, checkers: CK, mines: MINES, arena: ARENA, monopoly: MON, sea: SEA, uno: UNO, domino: DOMINO };
 // Сколько игроков помещается в комнату (у монополии — до четырёх)
 const MAX_SEATS = { monopoly: 4 };
 // фигурки для монополии: по ним видно, кто где стоит на поле

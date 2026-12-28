@@ -141,19 +141,14 @@ h3 { margin: 10px 0 4px; font-size: 15px; font-weight: 700; }
   transition: border-radius .42s var(--spring) 40ms, transform .18s var(--emph),
     box-shadow .24s var(--emph);
   transform-style: preserve-3d;
-  animation: cardIn .5s var(--spring) backwards;
+  will-change: opacity, transform;
 }
-/* каскадное появление карточек при открытии меню */
-.gcard:nth-child(1) { animation-delay: 0s; }
-.gcard:nth-child(2) { animation-delay: .06s; }
-.gcard:nth-child(3) { animation-delay: .12s; }
-.gcard:nth-child(4) { animation-delay: .18s; }
-.gcard:nth-child(5) { animation-delay: .24s; }
-.gcard:nth-child(6) { animation-delay: .3s; }
-.gcard:nth-child(7) { animation-delay: .36s; }
-@keyframes cardIn {
-  from { opacity: 0; transform: translateY(14px) scale(.97); }
-  to { opacity: 1; transform: none; }
+/* появление при прокрутке: карточка ждёт за экраном и проявляется, когда до неё доскроллили */
+.gcard.reveal { opacity: 0; transform: translateY(26px) scale(.96); }
+.gcard.reveal.in {
+  opacity: 1; transform: none;
+  transition: opacity .48s var(--emph) calc(var(--d, 0) * 70ms),
+    transform .6s var(--spring) calc(var(--d, 0) * 70ms);
 }
 /* прожектор под курсором */
 .gcard::after {
@@ -1012,6 +1007,42 @@ function arPass() {
   if (G && G.game === 'arena' && G.myTurn) move({ pass: true });
 }
 
+// ---- Появление мини-игр при прокрутке ----
+let revealObserver = null;
+
+function initCardReveal(reset) {
+  if (typeof document === 'undefined') return;
+  const cards = [...document.querySelectorAll('.gcard')];
+  if (!cards.length) return;
+
+  // без IntersectionObserver или при reduced-motion просто показываем всё сразу
+  if (reduceMotion || typeof IntersectionObserver !== 'function') {
+    cards.forEach(card => card.classList.remove('reveal', 'in'));
+    return;
+  }
+
+  if (!revealObserver) {
+    revealObserver = new IntersectionObserver(entries => {
+      const shown = entries.filter(e => e.isIntersecting).map(e => e.target);
+      shown.forEach((card, i) => {
+        card.style.setProperty('--d', String(i));       // соседние карточки идут с шагом 70 мс
+        card.classList.add('in');
+        revealObserver.unobserve(card);
+        // когда проявление закончилось — снимаем классы, чтобы не мешать наклону и наведению
+        setTimeout(() => card.classList.remove('reveal', 'in'), 1200);
+      });
+    }, { threshold: .2, rootMargin: '0px 0px -8% 0px' });
+  }
+
+  cards.forEach((card, i) => {
+    if (!reset && card.classList.contains('in')) return;
+    card.classList.remove('in');
+    card.classList.add('reveal');
+    card.style.setProperty('--d', String(i % 4));
+    revealObserver.observe(card);
+  });
+}
+
 // ---- Эффекты карточек: наклон за курсором, прожектор, волна нажатия ----
 const TILT_MAX = 5;          // градусов наклона к краю карточки
 const PARALLAX_MAX = 8;      // насколько плитка смещается за курсором, px
@@ -1160,6 +1191,7 @@ function initIconShapes() {
 
 initIconShapes();
 initCardEffects();
+initCardReveal(false);
 
 // ---- Монополия ----
 let moNames = {}; // место -> имя игрока
@@ -1447,6 +1479,7 @@ function toMenu() {
 
 function showMenu() {
   $('menu').classList.remove('hidden');
+  initCardReveal(true);   // карточки снова проявляются по мере прокрутки
   $('game').classList.add('hidden');
   $('monoArea').classList.add('hidden');
   $('monoLobby').classList.add('hidden');

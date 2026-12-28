@@ -238,10 +238,10 @@
 const $ = id => document.getElementById(id);
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const GAME = {
-  monopoly: 'Монополия', arena: 'Арена башен', mines: 'Сапёр', sea: 'Морской бой', uno: 'Уно', domino: 'Домино',
+  monopoly: 'Монополия', arena: 'Арена башен', mines: 'Сапёр', sea: 'Морской бой', uno: 'Уно', domino: 'Домино', snake: 'Змейка-дуэль',
   rps: 'КНБ', ttt: 'Крестики-нолики', chess: 'Шахматы', checkers: 'Шашки'
 };
-const GAME_ORDER = ['monopoly', 'chess', 'checkers', 'sea', 'uno', 'domino', 'mines', 'arena', 'ttt', 'rps'];
+const GAME_ORDER = ['monopoly', 'chess', 'checkers', 'sea', 'uno', 'domino', 'snake', 'mines', 'arena', 'ttt', 'rps'];
 let filterGame = '';
 try { filterGame = localStorage.getItem('adminGame') || ''; } catch (e) {}
 const gameName = g => GAME[g] || g;

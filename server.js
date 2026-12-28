@@ -23,13 +23,14 @@ const START_TEXT = `Привет! 👋 Добро пожаловать в Мин
 💰 Монополия — 2–4 игрока или бот
 🪨 Камень-ножницы-бумага
 ❌ Крестики-нолики
+⚓ Морской бой — скрытые флоты, выстрел за выстрелом
 ♞ Шахматы
 ⛂ Шашки
 
 Нажмите «Играть», создайте партию с ботом или комнату для друга.
 
 👨‍💻 Автор: @SDam1iG
-📅 Версия: 1.18
+📅 Версия: 1.19
 💬 Есть идея или нашли ошибку? Напишите автору.`;
 
 if (!DATABASE_URL) {
@@ -630,6 +631,194 @@ const MINES = {
   }
 };
 
+// ---- Морской бой: поле 10×10, флоты скрыты, попадание даёт повторный выстрел ----
+// sea:start
+const SEA_N = 10;
+const SEA_FLEET = [4, 3, 3, 2, 2, 2, 1, 1, 1, 1];   // классический флот из 10 кораблей
+const SEA_CELLS = SEA_N * SEA_N;
+
+const seaNeighbors = i => {
+  const r = Math.floor(i / SEA_N), c = i % SEA_N, out = [];
+  for (let dr = -1; dr <= 1; dr++) {
+    for (let dc = -1; dc <= 1; dc++) {
+      if (!dr && !dc) continue;
+      const nr = r + dr, nc = c + dc;
+      if (nr >= 0 && nr < SEA_N && nc >= 0 && nc < SEA_N) out.push(nr * SEA_N + nc);
+    }
+  }
+  return out;
+};
+
+// проверка расстановки: состав флота, прямые линии, без касаний даже углами
+function seaValidFleet(ships) {
+  if (!Array.isArray(ships) || ships.length !== SEA_FLEET.length) return false;
+  const want = SEA_FLEET.slice().sort((a, b) => b - a).join();
+  const got = ships.map(cs => (Array.isArray(cs) ? cs.length : -1)).sort((a, b) => b - a).join();
+  if (got !== want) return false;
+  const used = new Set();
+  for (const cells of ships) {
+    if (!Array.isArray(cells) || !cells.length) return false;
+    if (new Set(cells).size !== cells.length) return false;
+    if (!cells.every(c => Number.isInteger(c) && c >= 0 && c < SEA_CELLS)) return false;
+    const sorted = cells.slice().sort((a, b) => a - b);
+    const rows = new Set(sorted.map(c => Math.floor(c / SEA_N)));
+    const cols = new Set(sorted.map(c => c % SEA_N));
+    if (rows.size > 1 && cols.size > 1) return false;              // не линия
+    const step = rows.size === 1 ? 1 : SEA_N;
+    for (let i = 1; i < sorted.length; i++) if (sorted[i] - sorted[i - 1] !== step) return false;
+    for (const c of sorted) { if (used.has(c)) return false; used.add(c); }
+  }
+  for (const cells of ships) {
+    for (const c of cells) {
+      for (const n of seaNeighbors(c)) if (used.has(n) && !cells.includes(n)) return false;
+    }
+  }
+  return true;
+}
+
+// случайная корректная расстановка (используется кнопкой «Расставить случайно» и ботом)
+function seaRandomFleet(rnd = Math.random) {
+  for (let attempt = 0; attempt < 100; attempt++) {
+    const ships = [];
+    const used = new Set();
+    let ok = true;
+    for (const len of SEA_FLEET) {
+      let placed = false;
+      for (let tryN = 0; tryN < 300 && !placed; tryN++) {
+        const vertical = rnd() < .5;
+        const r = Math.floor(rnd() * SEA_N), c = Math.floor(rnd() * SEA_N);
+        if (vertical ? r + len > SEA_N : c + len > SEA_N) continue;
+        const cells = [];
+        for (let k = 0; k < len; k++) cells.push(vertical ? (r + k) * SEA_N + c : r * SEA_N + c + k);
+        if (cells.some(x => used.has(x) || seaNeighbors(x).some(n => used.has(n)))) continue;
+        cells.forEach(x => used.add(x));
+        ships.push(cells);
+        placed = true;
+      }
+      if (!placed) { ok = false; break; }
+    }
+    if (ok && seaValidFleet(ships)) return ships;
+  }
+  return null;
+}
+
+const SEA = {
+  init: () => ({
+    phase: 'place', ships: [null, null], ready: [false, false],
+    shots: [{}, {}], turn: 0, over: false, winner: null, last: null
+  }),
+  // кто сейчас может ходить: в расстановке — ещё не готовые, в бою — чья очередь
+  current: s => (s.over ? [] : s.phase === 'place'
+    ? s.ready.map((r, i) => (r ? null : i)).filter(i => i !== null)
+    : [s.turn]),
+  legal(s, seat) {
+    if (s.over) return [];
+    if (s.phase === 'place') return s.ready[seat] ? [] : [{ kind: 'random' }];
+    if (s.turn !== seat) return [];
+    const out = [];
+    for (let i = 0; i < SEA_CELLS; i++) if (!(i in s.shots[seat])) out.push(i);
+    return out;
+  },
+  apply(s, seat, mv) {
+    if (!mv || s.over) return null;
+
+    if (s.phase === 'place') {
+      if (s.ready[seat]) return null;
+      let fleet = null;
+      if (mv.kind === 'random') fleet = seaRandomFleet();
+      else if (mv.kind === 'place' && seaValidFleet(mv.ships)) {
+        fleet = mv.ships.map(cs => cs.slice().sort((a, b) => a - b));
+      }
+      if (!fleet) return null;
+      const ships = s.ships.slice(); ships[seat] = fleet;
+      const ready = s.ready.slice(); ready[seat] = true;
+      const both = ready.every(Boolean);
+      return {
+        ...s, ships, ready, phase: both ? 'battle' : 'place',
+        turn: both ? 0 : s.turn, last: null
+      };
+    }
+
+    if (s.phase !== 'battle' || s.turn !== seat) return null;
+    if (mv.kind !== 'shot') return null;
+    const cell = mv.cell;
+    if (!Number.isInteger(cell) || cell < 0 || cell >= SEA_CELLS) return null;
+    if (cell in s.shots[seat]) return null;
+
+    const enemy = 1 - seat;
+    const fleet = s.ships[enemy] || [];
+    const ship = fleet.find(cs => cs.includes(cell));
+    const shots = s.shots.map(o => ({ ...o }));
+    const last = { cell, hit: !!ship, sunk: false, by: seat };
+    let turn = s.turn;
+    let over = false, winner = s.winner;
+
+    if (ship) {
+      shots[seat][cell] = 'hit';
+      if (ship.every(c => shots[seat][c])) {
+        ship.forEach(c => { shots[seat][c] = 'sunk'; });
+        last.sunk = true;
+      }
+      if (fleet.every(cs => cs.every(c => shots[seat][c] === 'sunk'))) { over = true; winner = seat; }
+    } else {
+      shots[seat][cell] = 'miss';
+      turn = enemy;
+    }
+    return { ...s, shots, turn, over, winner, last, phase: over ? 'over' : 'battle' };
+  },
+  result: s => (s.over ? { winner: s.winner } : null),
+  // бот расставляет флот сразу при старте, не дожидаясь человека
+  auto: (s, seat) => SEA.apply(s, seat, { kind: 'random' }),
+  bot(s, seat) {
+    if (s.phase === 'place') return { kind: 'random' };
+    const marks = s.shots[seat] || {};
+    const open = [];
+    for (let i = 0; i < SEA_CELLS; i++) if (!(i in marks)) open.push(i);
+    if (!open.length) return undefined;
+    // добиваем подбитые корабли: ищем соседей попаданий (без подглядывания в чужой флот)
+    const wounded = Object.keys(marks).map(Number).filter(i => marks[i] === 'hit');
+    if (wounded.length) {
+      const cand = [];
+      for (const i of wounded) {
+        const r = Math.floor(i / SEA_N), c = i % SEA_N;
+        if (r > 0) cand.push(i - SEA_N);
+        if (r < SEA_N - 1) cand.push(i + SEA_N);
+        if (c > 0) cand.push(i - 1);
+        if (c < SEA_N - 1) cand.push(i + 1);
+      }
+      const free = cand.filter(i => !(i in marks));
+      if (free.length) return { kind: 'shot', cell: free[Math.floor(Math.random() * free.length)] };
+    }
+    // иначе обстреливаем в шахматном порядке — так эффективнее
+    const parity = open.filter(i => (Math.floor(i / SEA_N) + i % SEA_N) % 2 === 0);
+    const pool = parity.length ? parity : open;
+    return { kind: 'shot', cell: pool[Math.floor(Math.random() * pool.length)] };
+  },
+  view(s, over, seat = 0) {
+    const enemy = 1 - seat;
+    const myFleet = s.ships[seat] || [];
+    const enemyFleet = s.ships[enemy] || [];
+    const incoming = s.shots[enemy] || {};   // выстрелы соперника по моему полю
+    const outgoing = s.shots[seat] || {};    // мои выстрелы по чужому
+    const aliveOf = (fleet, marks) => fleet.filter(cs => !cs.every(c => marks[c] === 'sunk')).length;
+    return {
+      phase: s.phase,
+      turn: s.turn,
+      ready: s.ready,
+      last: s.last,
+      my: { ships: myFleet, marks: incoming, alive: aliveOf(myFleet, incoming) },
+      enemy: {
+        marks: outgoing,
+        alive: aliveOf(enemyFleet, outgoing),
+        // чужой флот раскрываем только после конца партии
+        ships: s.over || over ? enemyFleet : null
+      },
+      total: SEA_FLEET.length
+    };
+  }
+};
+// sea:end
+
 // ---- Арена башен: карточная битва на поле 9x16 ----
 // У каждого игрока три башни: главная (king) и две боковые (princess).
 // Игрок ставит карту на свою половину поля, бойцы идут к башням соперника и атакуют.
@@ -1149,7 +1338,7 @@ const MON = {
   }
 };
 
-const ENGINES = { rps: RPS, ttt: TTT, chess: CH, checkers: CK, mines: MINES, arena: ARENA, monopoly: MON };
+const ENGINES = { rps: RPS, ttt: TTT, chess: CH, checkers: CK, mines: MINES, arena: ARENA, monopoly: MON, sea: SEA };
 // Сколько игроков помещается в комнату (у монополии — до четырёх)
 const MAX_SEATS = { monopoly: 4 };
 // фигурки для монополии: по ним видно, кто где стоит на поле
@@ -1276,7 +1465,7 @@ function sendState(room) {
       names,
       seats: room.players.map(pl => ({ seat: pl.seat, name: pl.user.name, bot: !!pl.bot, token: tokens[pl.seat] || null })),
       tokens,
-      view: eng.view(room.state, room.over),
+      view: eng.view(room.state, room.over, p.seat),
       legal: room.over ? [] : eng.legal(room.state, p.seat),
       myTurn: !room.over && eng.current(room.state).includes(p.seat),
       over: room.over,
@@ -1320,7 +1509,16 @@ function scheduleBot(room) {
 
 function startGame(room) {
   reseat(room);
-  room.state = ENGINES[room.game].init(room.players.length);
+  const eng = ENGINES[room.game];
+  room.state = eng.init(room.players.length);
+  // движок может сам сделать стартовый ход за ботов (морской бой: расстановка флота)
+  if (eng.auto) {
+    for (const p of room.players) {
+      if (!p.bot) continue;
+      const ns = eng.auto(room.state, p.seat);
+      if (ns) room.state = ns;
+    }
+  }
   room.over = false;
   room.rematch.clear();
   room.started = true;

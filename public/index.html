@@ -186,6 +186,7 @@ h3 { margin: 10px 0 4px; font-size: 15px; font-weight: 700; }
 .gcard.chess { background: var(--secondary-container); color: var(--on-surface); }
 .gcard.checkers { background: var(--surface-highest); color: var(--on-surface); }
 .gcard.sea { background: var(--primary-container); color: var(--on-primary-container); }
+.gcard.uno { background: var(--secondary-container); color: var(--on-secondary-container); }
 .ghead { display: flex; align-items: center; gap: 14px; }
 
 /* Плитка-иконка: тональный контейнер, форма «squircle» с морфингом при нажатии */
@@ -211,6 +212,7 @@ h3 { margin: 10px 0 4px; font-size: 15px; font-weight: 700; }
 .gcard.chess .gicon { --tile-bg: var(--secondary); --tile-fg: var(--on-secondary); }
 .gcard.checkers .gicon { --tile-bg: var(--primary); --tile-fg: var(--on-primary); }
 .gcard.sea .gicon { --tile-bg: var(--primary); --tile-fg: var(--on-primary); }
+.gcard.uno .gicon { --tile-bg: var(--secondary); --tile-fg: var(--on-secondary); }
 /* M3 Expressive: на наведении углы «проявляются» — скругление уходит от squircle к чёткому квадрату */
 @media (hover: hover) {
   .gcard:hover {
@@ -285,6 +287,58 @@ h3 { margin: 10px 0 4px; font-size: 15px; font-weight: 700; }
 .seaGrid .sq.last { box-shadow: inset 0 0 0 2px var(--tertiary); }
 .seaBar { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; margin-top: 12px; }
 .seaHint { font-size: 13px; color: var(--on-surface-variant); text-align: center; margin-top: 8px; }
+
+/* Уно */
+.unoWrap { display: flex; flex-direction: column; gap: 12px; }
+.unoRow { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.unoLabel { font-size: 12.5px; letter-spacing: .02em; color: var(--on-surface-variant); text-transform: uppercase; }
+.unoBacks { display: flex; min-height: 92px; align-items: center; }
+.unoBacks .unoCard { margin-left: -40px; }
+.unoBacks .unoCard:first-child { margin-left: 0; }
+.unoTable { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+.unoCard {
+  width: 64px; height: 94px; flex: 0 0 auto; padding: 0; border: 0; cursor: default;
+  border-radius: 13px; position: relative; display: flex; align-items: center; justify-content: center;
+  font-weight: 800; color: #fff; overflow: hidden;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, .22), inset 0 0 0 2px rgba(255, 255, 255, .22);
+  transition: transform .16s ease, box-shadow .16s ease, filter .16s ease;
+}
+.unoCard .unoVal { font-size: 27px; line-height: 1; text-shadow: 0 1px 2px rgba(0, 0, 0, .28); }
+.unoCard .unoCorner { position: absolute; top: 5px; left: 7px; font-size: 11px; opacity: .82; }
+.unoCard.c-r { background: linear-gradient(160deg, #ef5350, #b71c1c); }
+.unoCard.c-y { background: linear-gradient(160deg, #fdd835, #f9a825); color: #4a3600; }
+.unoCard.c-g { background: linear-gradient(160deg, #4caf50, #1b5e20); }
+.unoCard.c-b { background: linear-gradient(160deg, #42a5f5, #0d47a1); }
+.unoCard.wild { background: conic-gradient(#e53935 0 25%, #fdd835 0 50%, #43a047 0 75%, #1e88e5 0); }
+.unoCard.wild .unoVal { color: #fff; }
+.unoCard.back { background: repeating-linear-gradient(135deg, var(--surface-highest) 0 7px, var(--surface-high) 7px 14px); }
+.unoCard.back .unoVal { display: none; }
+.unoCard.picked { box-shadow: 0 0 0 3px var(--tertiary), 0 4px 12px rgba(0, 0, 0, .22); }
+.unoCard.playable { cursor: pointer; }
+.unoCard.playable:hover { transform: translateY(-8px); box-shadow: 0 10px 18px rgba(0, 0, 0, .3); }
+.unoCard.dim { filter: saturate(.45) brightness(.86); }
+.unoHand { display: flex; gap: 8px; overflow-x: auto; padding: 10px 2px 4px; -webkit-overflow-scrolling: touch; }
+.unoHand .unoCard { flex: 0 0 auto; }
+.unoBar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.unoPick { border: 0; border-radius: 999px; padding: 9px 16px; font-weight: 700; color: #fff; cursor: pointer; }
+.unoPick.c-r { background: #c62828; } .unoPick.c-y { background: #f9a825; color: #403000; }
+.unoPick.c-g { background: #2e7d32; } .unoPick.c-b { background: #1565c0; }
+.unoColor { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--on-surface-variant); }
+.unoDot { width: 14px; height: 14px; border-radius: 50%; display: inline-block; box-shadow: inset 0 0 0 1px rgba(0, 0, 0, .2); }
+.unoDot.c-r { background: #c62828; } .unoDot.c-y { background: #f9a825; }
+.unoDot.c-g { background: #2e7d32; } .unoDot.c-b { background: #1565c0; }
+.unoUno { font-weight: 800; letter-spacing: .06em; color: var(--tertiary); }
+.unoPile { background: none; border: 0; padding: 0; display: flex; flex-direction: column; align-items: center; gap: 6px; }
+.unoPile .unoCard.deck { cursor: pointer; }
+.unoPile .unoCard.deck { transition: transform .16s ease, box-shadow .16s ease; }
+.unoPile .unoCard.deck.playable:hover { transform: translateY(-6px); }
+.unoPile:disabled .unoCard.deck { cursor: default; opacity: .6; filter: saturate(.6); }
+@media (max-width: 520px) {
+  .unoCard { width: 54px; height: 80px; border-radius: 11px; }
+  .unoCard .unoVal { font-size: 22px; }
+  .unoBacks { min-height: 80px; }
+  .unoBacks .unoCard { margin-left: -36px; }
+}
 
 /* Статистика */
 .stats { margin-top: 18px; padding: 18px; border-radius: 28px; background: var(--surface-high); }
@@ -593,6 +647,13 @@ h3 { margin: 10px 0 4px; font-size: 15px; font-weight: 700; }
           d="M12 3.1a2.9 2.9 0 0 1 1.8 5.2c1.2.8 2 2.1 2 3.6 0 1.7-1 3.1-2.4 3.7l1 2.8H9.6l1-2.8A4 4 0 0 1 8.2 11.9c0-1.5.8-2.8 2-3.6A2.9 2.9 0 0 1 12 3.1Z"/>
     <path fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" d="M6.6 20.7h10.8"/>
   </symbol>
+  <symbol id="i-cards" viewBox="0 0 24 24">
+    <g fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+      <rect x="3" y="6" width="9" height="13" rx="2"/>
+      <path d="M7.5 9.5h1M7.5 12.5h1M7.5 15.5h1"/>
+      <path d="M14.5 5.5l4.6 1.2a2 2 0 0 1 1.4 2.4l-2.4 8.6a2 2 0 0 1-2.4 1.4l-1.7-.5"/>
+    </g>
+  </symbol>
   <symbol id="i-anchor" viewBox="0 0 24 24">
     <g fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
       <circle cx="12" cy="4.6" r="2.1"/>
@@ -817,6 +878,13 @@ h3 { margin: 10px 0 4px; font-size: 15px; font-weight: 700; }
           <button class="btn" onclick="createRoom('sea')">С другом</button>
         </div>
       </div>
+      <div class="gcard uno">
+        <div class="ghead"><div class="gicon"><svg class="m3i" aria-hidden="true" focusable="false"><use href="#i-cards"></use></svg></div><div><div class="gtitle">Уно</div><div class="gsub">Цвета, «+2», «+4» и скрытая рука соперника</div></div></div>
+        <div class="gactions">
+          <button class="btn tonal" onclick="playBot('uno')">С ботом</button>
+          <button class="btn" onclick="createRoom('uno')">С другом</button>
+        </div>
+      </div>
       <div class="gcard chess">
         <div class="ghead"><div class="gicon"><svg class="m3i" aria-hidden="true" focusable="false"><use href="#i-pawn"></use></svg></div><div><div class="gtitle">Шахматы</div><div class="gsub">Классика, рокировка, превращение пешки</div></div></div>
         <div class="gactions">
@@ -904,6 +972,36 @@ h3 { margin: 10px 0 4px; font-size: 15px; font-weight: 700; }
         <div class="seaBar" id="seaBar"></div>
         <div class="seaHint" id="seaHint"></div>
       </div>
+      <div id="unoArea" class="hidden">
+        <div class="unoWrap">
+          <div>
+            <div class="unoLabel">Соперник</div>
+            <div class="unoRow">
+              <div class="unoBacks" id="unoBacks"></div>
+              <div id="unoEnemyCount" class="unoLabel"></div>
+              <div id="unoEnemyUno" class="unoUno hidden">УНО!</div>
+            </div>
+          </div>
+          <div class="unoTable">
+            <button class="unoPile" id="unoDeckPile" onclick="unoDraw()" title="Взять карту">
+              <span class="unoCard back deck" id="unoDeck" aria-hidden="true"><span class="unoVal">?</span></span>
+              <span class="unoLabel" id="unoDeckCount"></span>
+            </button>
+            <div class="unoPile">
+              <div id="unoTop"></div>
+              <div class="unoColor"><span id="unoColorDot" class="unoDot c-r"></span><span id="unoColorName"></span></div>
+            </div>
+            <div class="unoBar" id="unoBar"></div>
+          </div>
+          <div>
+            <div class="unoRow">
+              <div class="unoLabel">Ваша рука</div>
+              <div id="unoMyUno" class="unoUno hidden">УНО!</div>
+            </div>
+            <div class="unoHand" id="unoHand"></div>
+          </div>
+        </div>
+      </div>
 
       <div class="overlay hidden" id="overlay">
         <div class="ovbox">
@@ -953,10 +1051,10 @@ function icon(name, cls) {
     '<use href="#i-' + name + '"></use></svg>';
 }
 initTheme();
-const GAMES = { monopoly: 'Монополия', arena: 'Арена башен', mines: 'Сапёр вдвоём', rps: 'Камень, ножницы, бумага', ttt: 'Крестики-нолики', chess: 'Шахматы', checkers: 'Шашки', sea: 'Морской бой' };
+const GAMES = { monopoly: 'Монополия', arena: 'Арена башен', mines: 'Сапёр вдвоём', rps: 'Камень, ножницы, бумага', ttt: 'Крестики-нолики', chess: 'Шахматы', checkers: 'Шашки', sea: 'Морской бой', uno: 'Уно' };
 const trip = (w, l, d) =>
   `<span class="trip"><b class="w">${w}</b><span class="s">/</span><b class="l">${l}</b><span class="s">/</span><b>${d}</b></span>`;
-const SHORT = { monopoly: 'Монополия', arena: 'Арена', mines: 'Сапёр', rps: 'КНБ', ttt: 'Крестики', chess: 'Шахматы', checkers: 'Шашки', sea: 'Морской бой' };
+const SHORT = { monopoly: 'Монополия', arena: 'Арена', mines: 'Сапёр', rps: 'КНБ', ttt: 'Крестики', chess: 'Шахматы', checkers: 'Шашки', sea: 'Морской бой', uno: 'Уно' };
 const RPS_NAME = { rock: 'Камень', scissors: 'Ножницы', paper: 'Бумага' };
 const GLYPH = { k: '♚', q: '♛', r: '♜', b: '♝', n: '♞', p: '♟' };
 
@@ -1593,8 +1691,9 @@ function renderGame() {
   if (!G) return;
   $('gameTitle').textContent = GAMES[G.game];
   $('rpsArea').classList.toggle('hidden', G.game !== 'rps');
-  $('gridArea').classList.toggle('hidden', G.game === 'rps' || G.game === 'monopoly' || G.game === 'sea');
+  $('gridArea').classList.toggle('hidden', G.game === 'rps' || G.game === 'monopoly' || G.game === 'sea' || G.game === 'uno');
   $('seaArea').classList.toggle('hidden', G.game !== 'sea');
+  $('unoArea').classList.toggle('hidden', G.game !== 'uno');
   $('flagBtn').classList.toggle('hidden', G.game !== 'mines');
   $('arBar').classList.toggle('hidden', G.game !== 'arena');
   $('monoArea').classList.toggle('hidden', G.game !== 'monopoly');
@@ -1604,6 +1703,7 @@ function renderGame() {
   else if (G.game === 'arena') renderArena();
   else if (G.game === 'mines') renderMines();
   else if (G.game === 'sea') renderSea();
+  else if (G.game === 'uno') renderUno();
   else if (G.game === 'rps') renderRps();
   else if (G.game === 'ttt') renderTtt();
   else if (G.game === 'chess') renderChess();
@@ -1839,6 +1939,111 @@ function renderSea() {
       ? (v.last.hit ? (v.last.sunk ? 'Убит!' : 'Попадание — стреляйте ещё') : 'Мимо')
       : '';
   }
+  renderOverlay();
+}
+
+// ---- Уно ----
+const UNO_GLYPH = { skip: '\u2298', rev: '\u21c4', d2: '+2', wild: '\u2605', wd4: '+4' };
+const UNO_COLOR_RU = { r: '\u043a\u0440\u0430\u0441\u043d\u044b\u0439', y: '\u0436\u0451\u043b\u0442\u044b\u0439', g: '\u0437\u0435\u043b\u0451\u043d\u044b\u0439', b: '\u0441\u0438\u043d\u0438\u0439' };
+
+// «1 карта / 2 карты / 5 карт»
+function unoCardsWord(n) {
+  const a = Math.abs(n) % 100, b = a % 10;
+  if (a > 10 && a < 20) return 'карт';
+  if (b === 1) return 'карта';
+  if (b >= 2 && b <= 4) return 'карты';
+  return 'карт';
+}
+
+function unoFace(card) {
+  return UNO_GLYPH[card.v] || card.v;
+}
+
+function unoCardNode(card, cls, tag) {
+  const el = document.createElement(tag || 'div');
+  el.className = 'unoCard ' + (card.c === 'w' ? 'wild' : 'c-' + card.c) + (cls ? ' ' + cls : '');
+  const val = document.createElement('span');
+  val.className = 'unoVal';
+  val.textContent = unoFace(card);
+  el.appendChild(val);
+  const corner = document.createElement('span');
+  corner.className = 'unoCorner';
+  corner.textContent = unoFace(card);
+  el.appendChild(corner);
+  return el;
+}
+
+function unoDraw() { move({ kind: 'draw' }); }
+function unoPass() { move({ kind: 'pass' }); }
+function unoColor(color) { move({ kind: 'color', color }); }
+
+function renderUno() {
+  const v = G.view;
+  const legal = G.legal || [];
+  const playIndexes = legal.filter(m => m.kind === 'play').map(m => m.i);
+  const canDraw = legal.some(m => m.kind === 'draw');
+  const canPass = legal.some(m => m.kind === 'pass');
+
+  // рука соперника: только рубашки и количество
+  const backs = $('unoBacks');
+  backs.innerHTML = '';
+  for (let i = 0; i < Math.min(v.enemyCount, 10); i++) {
+    backs.appendChild(unoCardNode({ c: 'w', v: '' }, 'back'));
+  }
+  $('unoEnemyCount').textContent = v.enemyCount + ' ' + unoCardsWord(v.enemyCount);
+  $('unoEnemyUno').classList.toggle('hidden', v.enemyCount !== 1);
+
+  // колода и верхняя карта сброса
+  $('unoDeckCount').textContent = v.deckCount + ' ' + unoCardsWord(v.deckCount);
+  $('unoDeckPile').disabled = !canDraw;
+  $('unoDeckPile').title = canDraw ? 'Взять карту' : 'Сначала сыграйте подходящую карту';
+  $('unoDeck').classList.toggle('playable', canDraw);
+  const top = $('unoTop');
+  top.innerHTML = '';
+  top.appendChild(unoCardNode(v.top, 'picked'));
+  $('unoColorDot').className = 'unoDot c-' + v.color;
+  $('unoColorName').textContent = 'цвет: ' + UNO_COLOR_RU[v.color];
+
+  // своя рука: играбельные карты приподняты и нажимаются
+  const hand = $('unoHand');
+  hand.innerHTML = '';
+  v.hand.forEach((card, i) => {
+    const playable = playIndexes.includes(i);
+    const el = unoCardNode(card, playable ? 'playable' : (G.myTurn ? 'dim' : ''), 'button');
+    el.type = 'button';
+    el.dataset.i = i;
+    el.disabled = !playable;
+    if (playable) el.onclick = () => move({ kind: 'play', i });
+    hand.appendChild(el);
+  });
+  $('unoMyUno').classList.toggle('hidden', v.myCount !== 1);
+
+  // кнопки: выбор цвета, «Пропустить» после добора
+  const bar = $('unoBar');
+  bar.innerHTML = '';
+  if (v.picking) {
+    for (const c of ['r', 'y', 'g', 'b']) {
+      const b = document.createElement('button');
+      b.className = 'unoPick c-' + c;
+      b.dataset.color = c;
+      b.textContent = UNO_COLOR_RU[c];
+      b.onclick = () => unoColor(c);
+      bar.appendChild(b);
+    }
+  } else if (canPass) {
+    const b = document.createElement('button');
+    b.className = 'btn tonal small';
+    b.textContent = 'Пропустить';
+    b.onclick = unoPass;
+    bar.appendChild(b);
+  }
+
+  $('prompt').textContent = G.over ? ''
+    : v.picking ? 'Выберите цвет'
+    : v.drew !== null ? 'Взяли карту: сыграйте её или пропустите ход'
+    : G.myTurn ? 'Ваш ход: выберите карту'
+    : 'Ход соперника';
+  $('mark').textContent = `В руке: ${v.myCount} · У соперника: ${v.enemyCount}`;
   renderOverlay();
 }
 

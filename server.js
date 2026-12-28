@@ -24,13 +24,14 @@ const START_TEXT = `Привет! 👋 Добро пожаловать в Мин
 🪨 Камень-ножницы-бумага
 ❌ Крестики-нолики
 ⚓ Морской бой — скрытые флоты, выстрел за выстрелом
+🃏 Уно — карты, цвета и «+4» для соперника
 ♞ Шахматы
 ⛂ Шашки
 
 Нажмите «Играть», создайте партию с ботом или комнату для друга.
 
 👨‍💻 Автор: @SDam1iG
-📅 Версия: 1.19
+📅 Версия: 1.20
 💬 Есть идея или нашли ошибку? Напишите автору.`;
 
 if (!DATABASE_URL) {
@@ -819,6 +820,236 @@ const SEA = {
 };
 // sea:end
 
+// ---- Уно: колода 108 карт, скрытые руки, выбор цвета после «дикой» карты ----
+// uno:start
+const UNO_COLORS = ['r', 'y', 'g', 'b'];
+const UNO_COLOR_NAMES = { r: 'красный', y: 'жёлтый', g: 'зелёный', b: 'синий' };
+const UNO_START = 7;                    // карт на руки
+
+// полная колода: 0 по одной, 1–9 по две, действия по две на цвет, 4 «диких» и 4 «+4»
+function unoDeck() {
+  const deck = [];
+  for (const c of UNO_COLORS) {
+    deck.push({ c, v: '0' });
+    for (let n = 1; n <= 9; n++) { deck.push({ c, v: String(n) }); deck.push({ c, v: String(n) }); }
+    for (const v of ['skip', 'rev', 'd2']) { deck.push({ c, v }); deck.push({ c, v }); }
+  }
+  for (let i = 0; i < 4; i++) { deck.push({ c: 'w', v: 'wild' }); deck.push({ c: 'w', v: 'wd4' }); }
+  return deck;
+}
+
+function unoShuffle(arr, rnd = Math.random) {
+  const a = arr.slice();
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = Math.floor(rnd() * (i + 1));
+    [a[i], a[j]] = [a[j], a[i]];
+  }
+  return a;
+}
+
+const unoTop = s => s.discard[s.discard.length - 1];
+// карту можно положить, если она «дикая», совпала по цвету или по значению
+function unoCanPlay(card, s) {
+  if (!card) return false;
+  if (card.c === 'w') return true;
+  if (card.c === s.color) return true;
+  const top = unoTop(s);
+  return top.c !== 'w' && card.v === top.v;
+}
+
+// добрать из колоды; если она кончилась — тасуем сброс, оставляя верхнюю карту
+function unoTake(s, n) {
+  let deck = s.deck.slice(), discard = s.discard.slice();
+  const cards = [];
+  for (let i = 0; i < n; i++) {
+    if (!deck.length) {
+      if (discard.length <= 1) break;
+      const top = discard[discard.length - 1];
+      deck = unoShuffle(discard.slice(0, -1));
+      discard = [top];
+    }
+    cards.push(deck.pop());
+  }
+  return { deck, discard, cards };
+}
+
+const UNO = {
+  init: () => {
+    const deck = unoShuffle(unoDeck());
+    // стартовая карта — только число, чтобы первый ход был понятным
+    let at = deck.length - 1;
+    while (at > 0 && !/^[0-9]$/.test(deck[at].v)) at--;
+    const first = deck[at];
+    const rest = deck.slice(0, at).concat(deck.slice(at + 1));
+    let st = { deck: rest, discard: [first], hands: [[], []], color: first.c, turn: 0, drew: null, pendingColor: null, over: false, winner: null, last: null };
+    for (let seat = 0; seat < 2; seat++) {
+      const r = unoTake(st, UNO_START);
+      st.deck = r.deck; st.discard = r.discard;
+      st.hands = st.hands.slice(); st.hands[seat] = r.cards;
+    }
+    return st;
+  },
+
+  current: s => (s.over ? [] : [s.turn]),
+
+  legal(s, seat) {
+    if (s.over) return [];
+    if (s.pendingColor !== null) return seat === s.turn ? UNO_COLORS.map(color => ({ kind: 'color', color })) : [];
+    if (s.turn !== seat) return [];
+    const hand = s.hands[seat];
+    const out = [];
+    if (s.drew !== null) {
+      // после добора играем только взятой картой или пропускаем
+      if (unoCanPlay(hand[s.drew], s)) out.push({ kind: 'play', i: s.drew });
+      out.push({ kind: 'pass' });
+      return out;
+    }
+    hand.forEach((card, i) => { if (unoCanPlay(card, s)) out.push({ kind: 'play', i }); });
+    if (!out.length) out.push({ kind: 'draw' });
+    return out;
+  },
+
+  apply(s, seat, mv) {
+    if (!mv || s.over) return null;
+    const other = 1 - seat;
+
+    // выбор цвета после «дикой» карты
+    if (s.pendingColor !== null) {
+      if (seat !== s.turn || mv.kind !== 'color' || !UNO_COLORS.includes(mv.color)) return null;
+      let st = { ...s, color: mv.color, pendingColor: null, drew: null };
+      if (unoTop(st).v === 'wd4') {
+        // соперник берёт четыре карты и пропускает ход
+        const r = unoTake(st, 4);
+        const hands = st.hands.slice();
+        hands[other] = st.hands[other].concat(r.cards);
+        st = { ...st, deck: r.deck, discard: r.discard, hands, extra: { seat: other, cards: r.cards.length } };
+        st.turn = seat;
+      } else {
+        st.turn = other;
+      }
+      st.last = { ...st.last, color: mv.color };
+      return st;
+    }
+
+    if (s.turn !== seat) return null;
+
+    if (mv.kind === 'draw') {
+      if (s.drew !== null) return null;
+      if (s.hands[seat].some(card => unoCanPlay(card, s))) return null;   // есть чем играть — брать нельзя
+      const r = unoTake(s, 1);
+      if (!r.cards.length) return null;
+      const hand = s.hands[seat].concat(r.cards);
+      const hands = s.hands.slice(); hands[seat] = hand;
+      let st = { ...s, deck: r.deck, discard: r.discard, hands, drew: hand.length - 1, last: { actor: seat, card: r.cards[0], drawn: true } };
+      if (!unoCanPlay(r.cards[0], st)) st = { ...st, drew: null, turn: other };
+      return st;
+    }
+
+    if (mv.kind === 'pass') {
+      if (s.drew === null) return null;
+      return { ...s, drew: null, turn: other };
+    }
+
+    if (mv.kind !== 'play') return null;
+    const i = mv.i;
+    const card = s.hands[seat][i];
+    if (!card || !unoCanPlay(card, s)) return null;
+    if (s.drew !== null && i !== s.drew) return null;
+
+    const hand = s.hands[seat].slice(0, i).concat(s.hands[seat].slice(i + 1));
+    const hands = s.hands.slice(); hands[seat] = hand;
+    let st = {
+      ...s, hands,
+      discard: s.discard.concat([card]),
+      color: card.c === 'w' ? s.color : card.c,
+      drew: null,
+      last: { actor: seat, card }
+    };
+    if (!hand.length) return { ...st, over: true, winner: seat };
+
+    if (card.c === 'w') {
+      // цвет ещё не выбран: сначала выбор, эффект «+4» — после него
+      return { ...st, pendingColor: seat, turn: seat };
+    }
+    if (card.v === 'd2') {
+      const r = unoTake(st, 2);
+      const handsN = st.hands.slice();
+      handsN[other] = st.hands[other].concat(r.cards);
+      return { ...st, deck: r.deck, discard: r.discard, hands: handsN, turn: seat, extra: { seat: other, cards: r.cards.length } };
+    }
+    if (card.v === 'skip' || card.v === 'rev') {
+      // вдвоём «пропуск» и «разворот» значат одно: соперник пропускает ход
+      return { ...st, turn: seat };
+    }
+    return { ...st, turn: other };
+  },
+
+  result: s => (s.over ? { winner: s.winner } : null),
+
+  bot(s, seat) {
+    if (s.over) return undefined;
+    if (s.pendingColor !== null) {
+      const counts = {};
+      for (const c of UNO_COLORS) counts[c] = 0;
+      s.hands[seat].forEach(card => { if (card.c !== 'w') counts[card.c]++; });
+      const color = UNO_COLORS.slice().sort((a, b) => counts[b] - counts[a])[0];
+      return { kind: 'color', color };
+    }
+    const hand = s.hands[seat];
+    const options = [];
+    hand.forEach((card, i) => { if (unoCanPlay(card, s)) options.push({ i, card }); });
+    if (s.drew !== null) {
+      const drawn = options.find(o => o.i === s.drew);
+      return drawn ? { kind: 'play', i: drawn.i } : { kind: 'pass' };
+    }
+    if (!options.length) return { kind: 'draw' };
+    const enemyLeft = s.hands[1 - seat].length;
+    // приоритет: прижать соперника, когда у него мало карт, иначе сбрасывать числа
+    const score = o => {
+      const v = o.card.v;
+      if (enemyLeft <= 2 && (v === 'd2' || v === 'wd4')) return 100;
+      if (v === 'd2') return 40;
+      if (v === 'skip' || v === 'rev') return 30;
+      if (v === 'wd4') return 20;
+      if (v === 'wild') return 10;
+      return 50 - Number(v);
+    };
+    options.sort((a, b) => score(b) - score(a));
+    return { kind: 'play', i: options[0].i };
+  },
+
+  view(s, over, seat = 0) {
+    const other = 1 - seat;
+    const hand = s.hands[seat] || [];
+    let playable = [];
+    if (!s.over && s.turn === seat && s.pendingColor === null) {
+      if (s.drew !== null) {
+        if (unoCanPlay(hand[s.drew], s)) playable = [s.drew];
+      } else {
+        hand.forEach((card, i) => { if (unoCanPlay(card, s)) playable.push(i); });
+      }
+    }
+    return {
+      hand,
+      playable,
+      myCount: hand.length,
+      enemyCount: s.hands[other].length,
+      count: [s.hands[0].length, s.hands[1].length],
+      top: unoTop(s),
+      color: s.color,
+      turn: s.turn,
+      drew: s.drew !== null && s.turn === seat ? s.drew : null,
+      picking: s.pendingColor !== null && s.pendingColor === seat,
+      last: s.last,
+      extra: s.extra || null,
+      deckCount: s.deck.length,
+      over: s.over,
+      winner: s.winner
+    };
+  }
+};
+// uno:end
+
 // ---- Арена башен: карточная битва на поле 9x16 ----
 // У каждого игрока три башни: главная (king) и две боковые (princess).
 // Игрок ставит карту на свою половину поля, бойцы идут к башням соперника и атакуют.
@@ -1338,7 +1569,7 @@ const MON = {
   }
 };
 
-const ENGINES = { rps: RPS, ttt: TTT, chess: CH, checkers: CK, mines: MINES, arena: ARENA, monopoly: MON, sea: SEA };
+const ENGINES = { rps: RPS, ttt: TTT, chess: CH, checkers: CK, mines: MINES, arena: ARENA, monopoly: MON, sea: SEA, uno: UNO };
 // Сколько игроков помещается в комнату (у монополии — до четырёх)
 const MAX_SEATS = { monopoly: 4 };
 // фигурки для монополии: по ним видно, кто где стоит на поле

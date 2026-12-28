@@ -1716,9 +1716,35 @@ function seaUndo() {
   renderSea();
 }
 
+// случайная расстановка прямо на клиенте: одна кнопка заполняет всё поле,
+// корабли видно, их можно убрать и переставить, а ход всё равно подтверждает «Готов»
+function seaRandomDraft() {
+  for (let attempt = 0; attempt < 200; attempt++) {
+    const ships = [];
+    let complete = true;
+    for (const len of SEA_FLEET) {
+      let placed = false;
+      for (let t = 0; t < 400 && !placed; t++) {
+        const cells = seaShipCells(Math.floor(Math.random() * 100), len, Math.random() < .5 ? 'h' : 'v');
+        if (!cells || !seaFits(cells, ships)) continue;
+        ships.push(cells);
+        placed = true;
+      }
+      if (!placed) { complete = false; break; }
+    }
+    if (complete) return ships;
+  }
+  return null;
+}
+
 function seaRandom() {
-  seaDraft.ships = [];
-  move({ kind: 'random' });   // расставит сервер, чтобы поле точно совпало с его проверками
+  const v = G && G.view;
+  if (!v || v.phase !== 'place' || v.ready[G.seat] || G.over) return;
+  const fleet = seaRandomDraft();
+  if (!fleet) { $('seaHint').textContent = 'Не удалось расставить случайно — попробуйте ещё раз'; return; }
+  seaDraft.ships = fleet;
+  renderSea();
+  $('seaHint').textContent = 'Флот расставлен случайно: клетки можно поправить или сразу жать «Готов»';
 }
 
 function seaReady() {

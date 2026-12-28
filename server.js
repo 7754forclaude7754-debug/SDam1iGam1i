@@ -24,16 +24,18 @@ const START_TEXT = `Привет! 👋 Добро пожаловать в Мин
 🪨 Камень-ножницы-бумага
 ❌ Крестики-нолики
 ⚓ Морской бой — скрытые флоты, выстрел за выстрелом
-🃏 Уно — карты, цвета и «+4» для соперника
+🃏 Уно — вдвоём или на троих, «+2» и «+4» соседу
 🁣 Домино — камни 0–6, базар и «рыба»
-🐍 Змейка-дуэль — кто кого переползёт
+🐍 Змейка-дуэль — кто кого переползёт, таблица рекордов
 ♞ Шахматы
 ⛂ Шашки
 
 Нажмите «Играть», создайте партию с ботом или комнату для друга.
+🤖 Сложность ботов выбирается в меню: легко, обычно или сложно.
+🔊 Звук и вибрацию можно выключить кнопкой в шапке.
 
 👨‍💻 Автор: @SDam1iG
-📅 Версия: 1.23
+📅 Версия: 1.24
 💬 Есть идея или нашли ошибку? Напишите автору.`;
 
 if (!DATABASE_URL) {
@@ -68,6 +70,13 @@ async function initDb() {
       first_seen BIGINT NOT NULL,
       blocked INT NOT NULL DEFAULT 0
     );
+    CREATE TABLE IF NOT EXISTS snake_scores (
+      id SERIAL PRIMARY KEY,
+      player_id BIGINT NOT NULL,
+      name TEXT NOT NULL,
+      score INT NOT NULL,
+      played_at BIGINT NOT NULL
+    );
     CREATE TABLE IF NOT EXISTS broadcasts (
       id SERIAL PRIMARY KEY,
       created_at BIGINT NOT NULL,
@@ -81,6 +90,7 @@ async function initDb() {
   `);
   await pool.query('ALTER TABLE users ADD COLUMN IF NOT EXISTS banned INT NOT NULL DEFAULT 0');
   await pool.query('ALTER TABLE broadcasts ADD COLUMN IF NOT EXISTS scheduled_at BIGINT');
+  await pool.query('CREATE INDEX IF NOT EXISTS snake_scores_best ON snake_scores (score DESC)');
 }
 
 // ---- Telegram ----
@@ -145,6 +155,17 @@ const server = http.createServer((req, res) => {
       .catch(e => { console.error('stats', e); res.writeHead(500, { 'Content-Type': 'application/json' }); res.end('[]'); });
   }
 
+  // Рекорды Змейки: лучший результат каждого игрока
+  if (url.pathname === '/api/snake/top') {
+    return q(`
+      SELECT u.name AS name, MAX(s.score) AS score
+      FROM snake_scores s LEFT JOIN users u ON u.id = s.player_id
+      GROUP BY s.player_id, u.name
+      ORDER BY score DESC, MAX(s.played_at) ASC LIMIT 10`)
+      .then(rows => { res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ top: rows })); })
+      .catch(e => { console.error('snake top', e); res.writeHead(500, { 'Content-Type': 'application/json' }); res.end('{"top":[]}'); });
+  }
+
   if (url.pathname.startsWith('/admin/api/')) {
     return handleAdminApi(req, res, url).catch(e => {
       console.error('admin api', e);
@@ -202,6 +223,49 @@ function tttWinner(b) {
   for (const [a, c, d] of TTT_LINES) if (b[a] && b[a] === b[c] && b[a] === b[d]) return b[a];
   return b.every(Boolean) ? 'draw' : null;
 }
+// перебор всех продолжений с отсечением: так бот на «сложно» не проигрывает никогда
+const tttMemo = new Map();   // позиция -> оценка, чтобы ход считался мгновенно
+function tttScore(board, mark, me, alpha = -Infinity, beta = Infinity) {
+  const key = board.map(v => v || '.').join('') + mark + me;   // пустая клетка — точка, иначе позиции склеиваются
+  const cached = tttMemo.get(key);
+  if (cached !== undefined) return cached;
+  const w = tttWinner(board);
+  if (w) return w === 'draw' ? 0 : (w === me ? 10 : -10);
+  const empty = board.map((v, i) => (v ? null : i)).filter(i => i !== null);
+  const next = mark === 'X' ? 'O' : 'X';
+  let best = mark === me ? -Infinity : Infinity;
+  for (const i of empty) {
+    const b = board.slice();
+    b[i] = mark;
+    const score = tttScore(b, next, me, alpha, beta);
+    if (mark === me) {
+      best = Math.max(best, score);
+      alpha = Math.max(alpha, best);
+    } else {
+      best = Math.min(best, score);
+      beta = Math.min(beta, best);
+    }
+    if (beta <= alpha) break;   // дальше искать бессмысленно
+  }
+  if (beta <= alpha) return best;   // отсечённые значения не кэшируем
+  if (tttMemo.size < 20000) tttMemo.set(key, best);
+  return best;
+}
+
+function tttBest(s, seat) {
+  const me = seat === 0 ? 'X' : 'O';
+  const empty = s.board.map((v, i) => (v ? null : i)).filter(i => i !== null);
+  let best = empty[0] !== undefined ? empty[0] : undefined;
+  let bestScore = -Infinity;
+  for (const i of empty) {
+    const b = s.board.slice();
+    b[i] = me;
+    const score = tttScore(b, me === 'X' ? 'O' : 'X', me);
+    if (score > bestScore) { bestScore = score; best = i; }
+  }
+  return best;
+}
+
 const TTT = {
   init: () => ({ board: Array(9).fill(null), turn: 0 }),
   current: s => (tttWinner(s.board) ? [] : [s.turn]),
@@ -234,6 +298,14 @@ const TTT = {
     const corners = [0, 2, 6, 8].filter(i => !s.board[i]);
     if (corners.length) return corners[Math.floor(Math.random() * corners.length)];
     return empty[Math.floor(Math.random() * empty.length)];
+  },
+  // «сложно»: полный перебор вместо жадной тактики
+  botMove(s, seat, level) {
+    if (level === 'hard') {
+      const mv = tttBest(s, seat);
+      if (mv !== undefined) return mv;
+    }
+    return TTT.bot(s, seat);
   },
   view: s => ({ board: s.board, turn: s.turn })
 };
@@ -401,6 +473,29 @@ const CH = {
     }
     return best;
   },
+
+  // «сложно»: двухходовый расчёт — не подставляем фигуры под размен
+  botMove(s, seat, level) {
+    if (level !== 'hard') return CH.bot(s, seat);
+    const L = chLegal(s);
+    if (!L.length) return null;
+    let best = L[0], bestScore = -Infinity;
+    for (const m of L) {
+      const after = chMake(s, m);
+      const taken = s.board[m.to] || (m.enpassant ? { t: 'p' } : null);
+      const gain = (taken ? CH_VAL[taken.t] : 0) + (m.promo ? 8 : 0);
+      // насколько дорого соперник может ответить
+      let risk = 0;
+      for (const r of chLegal(after)) {
+        const target = after.board[r.to];
+        if (!target || target.c !== after.turn) continue;
+        risk = Math.max(risk, CH_VAL[target.t]);
+      }
+      const score = gain * 2 - risk + Math.random() * 0.2;
+      if (score > bestScore) { bestScore = score; best = m; }
+    }
+    return best;
+  },
   view(s) {
     const check = inCheck(s.board, s.turn) ? kingSquare(s.board, s.turn) : null;
     return { board: s.board, turn: s.turn, check, last: s.last };
@@ -531,6 +626,26 @@ const CK = {
     if (ckLegal(s, s.turn).length) return s.idle >= 40 ? { winner: 'draw' } : null;
     return { winner: s.turn === 'w' ? 1 : 0 };
   },
+  // «сложно»: смотрим, кого соперник заберёт ответным боем
+  botMove(s, seat, level) {
+    if (level !== 'hard') return CK.bot(s, seat);
+    const L = ckLegal(s, s.turn);
+    if (!L.length) return undefined;
+    let best = L[0], bestScore = -Infinity;
+    for (const m of L) {
+      const after = ckMake(s, m);
+      let risk = 0;
+      for (const r of ckLegal(after, after.turn)) {
+        const len = r.cap ? r.path.length - 1 : 0;
+        if (len > risk) risk = len;
+      }
+      const gain = m.cap ? m.path.length - 1 : 0;
+      const score = gain * 3 - risk * 2;
+      if (score > bestScore) { bestScore = score; best = m; }
+    }
+    return best;
+  },
+
   bot(s) {
     const L = ckLegal(s, s.turn);
     if (!L.length) return undefined;
@@ -640,6 +755,17 @@ const SEA_N = 10;
 const SEA_FLEET = [4, 3, 3, 2, 2, 2, 1, 1, 1, 1];   // классический флот из 10 кораблей
 const SEA_CELLS = SEA_N * SEA_N;
 
+// соседняя клетка по шагу, либо -1 за краем поля
+function seaShift(i, step) {
+  if (i < 0 || i >= SEA_CELLS) return -1;
+  const r = Math.floor(i / SEA_N), c = i % SEA_N;
+  if (step === 1) return c < SEA_N - 1 ? i + 1 : -1;
+  if (step === -1) return c > 0 ? i - 1 : -1;
+  if (step === SEA_N) return r < SEA_N - 1 ? i + SEA_N : -1;
+  if (step === -SEA_N) return r > 0 ? i - SEA_N : -1;
+  return -1;
+}
+
 const seaNeighbors = i => {
   const r = Math.floor(i / SEA_N), c = i % SEA_N, out = [];
   for (let dr = -1; dr <= 1; dr++) {
@@ -718,8 +844,9 @@ const SEA = {
     if (s.over) return [];
     if (s.phase === 'place') return s.ready[seat] ? [] : [{ kind: 'random' }];
     if (s.turn !== seat) return [];
+    // ходы описываем так же, как их принимает apply: {kind:'shot', cell}
     const out = [];
-    for (let i = 0; i < SEA_CELLS; i++) if (!(i in s.shots[seat])) out.push(i);
+    for (let i = 0; i < SEA_CELLS; i++) if (!(i in s.shots[seat])) out.push({ kind: 'shot', cell: i });
     return out;
   },
   apply(s, seat, mv) {
@@ -772,6 +899,33 @@ const SEA = {
   result: s => (s.over ? { winner: s.winner } : null),
   // бот расставляет флот сразу при старте, не дожидаясь человека
   auto: (s, seat) => SEA.apply(s, seat, { kind: 'random' }),
+  // «сложно»: если два попадания стоят в линию — бьём сразу за её концом,
+  // а не случайным соседом
+  botMove(s, seat, level) {
+    if (level !== 'hard') return SEA.bot(s, seat);
+    if (s.phase === 'place') return SEA.bot(s, seat);
+    const marks = s.shots[seat] || {};
+    const isHit = i => marks[i] === 'hit';
+    const openCells = [];
+    for (let i = 0; i < SEA_CELLS; i++) if (!(i in marks)) openCells.push(i);
+    if (!openCells.length) return undefined;
+    const isOpen = i => i >= 0 && i < SEA_CELLS && !(i in marks);
+    for (const h of Object.keys(marks).map(Number).filter(isHit)) {
+      for (const step of [1, -1, SEA_N, -SEA_N]) {
+        const nb = seaShift(h, step);
+        if (!isHit(nb)) continue;
+        // идём вдоль линии до последнего попадания и целимся следом
+        let tail = nb;
+        while (isHit(seaShift(tail, step))) tail = seaShift(tail, step);
+        const target = seaShift(tail, step);
+        if (isOpen(target)) return { kind: 'shot', cell: target };
+        const back = seaShift(h, -step);
+        if (isOpen(back)) return { kind: 'shot', cell: back };
+      }
+    }
+    return SEA.bot(s, seat);
+  },
+
   bot(s, seat) {
     if (s.phase === 'place') return { kind: 'random' };
     const marks = s.shots[seat] || {};
@@ -875,19 +1029,33 @@ function unoTake(s, n) {
   return { deck, discard, cards };
 }
 
+// сколько мест за столом (2 или 3): по числу рук
+const unoSeats = s => s.hands.length || 2;
+// следующий игрок по кругу с учётом направления («разворот» меняет его)
+function unoStep(s, from, k = 1) {
+  const n = unoSeats(s);
+  return ((from + s.dir * k) % n + n) % n;
+}
+const unoOthers = (s, seat) => s.hands.map((_, i) => i).filter(i => i !== seat);
+
 const UNO = {
-  init: () => {
+  // мест за столом: двое или трое
+  init: (n = 2) => {
+    const seats = Math.max(2, Math.min(3, Math.round(Number(n)) || 2));
     const deck = unoShuffle(unoDeck());
     // стартовая карта — только число, чтобы первый ход был понятным
     let at = deck.length - 1;
     while (at > 0 && !/^[0-9]$/.test(deck[at].v)) at--;
     const first = deck[at];
     const rest = deck.slice(0, at).concat(deck.slice(at + 1));
-    let st = { deck: rest, discard: [first], hands: [[], []], color: first.c, turn: 0, drew: null, pendingColor: null, over: false, winner: null, last: null };
-    for (let seat = 0; seat < 2; seat++) {
+    let st = {
+      deck: rest, discard: [first], hands: [], color: first.c, dir: 1,
+      turn: 0, drew: null, pendingColor: null, over: false, winner: null, last: null
+    };
+    for (let seat = 0; seat < seats; seat++) {
       const r = unoTake(st, UNO_START);
       st.deck = r.deck; st.discard = r.discard;
-      st.hands = st.hands.slice(); st.hands[seat] = r.cards;
+      st.hands = st.hands.concat([r.cards]);
     }
     return st;
   },
@@ -913,21 +1081,22 @@ const UNO = {
 
   apply(s, seat, mv) {
     if (!mv || s.over) return null;
-    const other = 1 - seat;
+    const seats = unoSeats(s);
 
     // выбор цвета после «дикой» карты
     if (s.pendingColor !== null) {
       if (seat !== s.turn || mv.kind !== 'color' || !UNO_COLORS.includes(mv.color)) return null;
       let st = { ...s, color: mv.color, pendingColor: null, drew: null };
       if (unoTop(st).v === 'wd4') {
-        // соперник берёт четыре карты и пропускает ход
+        // следующий по кругу берёт четыре карты и пропускает ход
+        const victim = unoStep(st, seat, 1);
         const r = unoTake(st, 4);
         const hands = st.hands.slice();
-        hands[other] = st.hands[other].concat(r.cards);
-        st = { ...st, deck: r.deck, discard: r.discard, hands, extra: { seat: other, cards: r.cards.length } };
-        st.turn = seat;
+        hands[victim] = st.hands[victim].concat(r.cards);
+        st = { ...st, deck: r.deck, discard: r.discard, hands, extra: { seat: victim, cards: r.cards.length } };
+        st.turn = unoStep(st, seat, 2);
       } else {
-        st.turn = other;
+        st.turn = unoStep(st, seat, 1);
       }
       st.last = { ...st.last, color: mv.color };
       return st;
@@ -943,13 +1112,13 @@ const UNO = {
       const hand = s.hands[seat].concat(r.cards);
       const hands = s.hands.slice(); hands[seat] = hand;
       let st = { ...s, deck: r.deck, discard: r.discard, hands, drew: hand.length - 1, last: { actor: seat, card: r.cards[0], drawn: true } };
-      if (!unoCanPlay(r.cards[0], st)) st = { ...st, drew: null, turn: other };
+      if (!unoCanPlay(r.cards[0], st)) return { ...st, drew: null, turn: unoStep(st, seat, 1) };
       return st;
     }
 
     if (mv.kind === 'pass') {
       if (s.drew === null) return null;
-      return { ...s, drew: null, turn: other };
+      return { ...s, drew: null, turn: unoStep(s, seat, 1) };
     }
 
     if (mv.kind !== 'play') return null;
@@ -974,16 +1143,19 @@ const UNO = {
       return { ...st, pendingColor: seat, turn: seat };
     }
     if (card.v === 'd2') {
+      const victim = unoStep(st, seat, 1);
       const r = unoTake(st, 2);
       const handsN = st.hands.slice();
-      handsN[other] = st.hands[other].concat(r.cards);
-      return { ...st, deck: r.deck, discard: r.discard, hands: handsN, turn: seat, extra: { seat: other, cards: r.cards.length } };
+      handsN[victim] = st.hands[victim].concat(r.cards);
+      return { ...st, deck: r.deck, discard: r.discard, hands: handsN, turn: unoStep(st, seat, 2), extra: { seat: victim, cards: r.cards.length } };
     }
-    if (card.v === 'skip' || card.v === 'rev') {
-      // вдвоём «пропуск» и «разворот» значат одно: соперник пропускает ход
-      return { ...st, turn: seat };
+    if (card.v === 'skip') return { ...st, turn: unoStep(st, seat, 2) };
+    if (card.v === 'rev') {
+      // на двоих «разворот» означает пропуск хода, на троих — смену направления
+      const turned = { ...st, dir: -s.dir };
+      return { ...turned, turn: seats === 2 ? seat : unoStep(turned, seat, 1) };
     }
-    return { ...st, turn: other };
+    return { ...st, turn: unoStep(st, seat, 1) };
   },
 
   result: s => (s.over ? { winner: s.winner } : null),
@@ -1005,7 +1177,8 @@ const UNO = {
       return drawn ? { kind: 'play', i: drawn.i } : { kind: 'pass' };
     }
     if (!options.length) return { kind: 'draw' };
-    const enemyLeft = s.hands[1 - seat].length;
+    // самый опасный соперник — тот, у кого меньше всех карт
+    const enemyLeft = Math.min(...unoOthers(s, seat).map(i => s.hands[i].length));
     // приоритет: прижать соперника, когда у него мало карт, иначе сбрасывать числа
     const score = o => {
       const v = o.card.v;
@@ -1021,8 +1194,9 @@ const UNO = {
   },
 
   view(s, over, seat = 0) {
-    const other = 1 - seat;
     const hand = s.hands[seat] || [];
+    const others = unoOthers(s, seat);
+    const counts = s.hands.map(h => h.length);
     let playable = [];
     if (!s.over && s.turn === seat && s.pendingColor === null) {
       if (s.drew !== null) {
@@ -1035,8 +1209,12 @@ const UNO = {
       hand,
       playable,
       myCount: hand.length,
-      enemyCount: s.hands[other].length,
-      count: [s.hands[0].length, s.hands[1].length],
+      count: counts,
+      // главный соперник — ближайший по кругу; втроём ещё и второй
+      enemyCount: counts[others[0]] || 0,
+      opponents: others.map(i => ({ seat: i, count: counts[i] })),
+      seats: unoSeats(s),
+      dir: s.dir,
       top: unoTop(s),
       color: s.color,
       turn: s.turn,
@@ -1245,6 +1423,26 @@ function snakeStartCells(seat) {
   return cells;                            // [голова, ..., хвост]
 }
 
+// сколько свободных клеток доступно из точки (чтобы не залезть в карман)
+function snakeSpace(s, blocked, start) {
+  const seen = new Set([snakeKey(start)]);
+  const queue = [start];
+  let count = 0;
+  while (queue.length && count < 80) {
+    const c = queue.shift();
+    count++;
+    for (const d of Object.values(SNAKE_DIRS)) {
+      const n = { x: c.x + d.x, y: c.y + d.y };
+      if (n.x < 0 || n.y < 0 || n.x >= s.w || n.y >= s.h) continue;
+      const k = snakeKey(n);
+      if (seen.has(k) || blocked.has(k)) continue;
+      seen.add(k);
+      queue.push(n);
+    }
+  }
+  return count;
+}
+
 const SNAKE = {
   speed: SNAKE_SPEED,
 
@@ -1291,13 +1489,16 @@ const SNAKE = {
   },
 
   // шаг мира: сначала боты выбирают поворот, потом двигаем обе змейки разом
-  tick(s, botSeats = []) {
+  tick(s, botSeats = [], level = 'normal') {
     if (s.over) return s;
     let st = { ...s, snakes: s.snakes.map(sn => ({ ...sn, cells: sn.cells.map(c => ({ ...c })) })) };
 
     for (const seat of botSeats) {
       if (!st.snakes[seat] || !st.snakes[seat].alive) continue;
-      const mv = SNAKE.bot(st, seat);
+      // сложность бота задаёт его поворот: наугад, обычная логика или безопасная
+      const mv = level === 'easy'
+        ? (randomMove(SNAKE, st, seat) || SNAKE.bot(st, seat))
+        : SNAKE.botMove(st, seat, level);
       if (!mv) continue;
       const ns = SNAKE.apply(st, seat, mv);
       if (ns) st = ns;
@@ -1368,6 +1569,40 @@ const SNAKE = {
   },
 
   result: s => (s.over ? { winner: s.winner } : null),
+
+  // «сложно»: кроме еды ценим свободное место — в тесный карман не лезем
+  botMove(s, seat, level) {
+    if (level !== 'hard') return SNAKE.bot(s, seat);
+    const me = s.snakes[seat];
+    if (!me || !me.alive || s.over) return undefined;
+    const dirs = Object.keys(SNAKE_DIRS).filter(d => d !== SNAKE_OPPOSITE[me.dir]);
+    const blocked = new Set();
+    s.snakes.forEach(sn => {
+      if (!sn.alive) return;
+      const growing = s.food.some(f => f.x === sn.cells[0].x && f.y === sn.cells[0].y);
+      sn.cells.forEach((c, i) => {
+        if (!growing && i === sn.cells.length - 1) return;   // хвост уползёт
+        blocked.add(snakeKey(c));
+      });
+    });
+    const target = s.food.slice().sort((a, b) => {
+      const da = Math.abs(a.x - me.cells[0].x) + Math.abs(a.y - me.cells[0].y);
+      const db = Math.abs(b.x - me.cells[0].x) + Math.abs(b.y - me.cells[0].y);
+      return da - db;
+    })[0];
+    let best = null, bestScore = -Infinity;
+    for (const dir of dirs) {
+      const d = SNAKE_DIRS[dir];
+      const h = { x: me.cells[0].x + d.x, y: me.cells[0].y + d.y };
+      if (h.x < 0 || h.y < 0 || h.x >= s.w || h.y >= s.h) continue;
+      if (blocked.has(snakeKey(h))) continue;
+      const space = snakeSpace(s, blocked, h);
+      const dist = target ? Math.abs(target.x - h.x) + Math.abs(target.y - h.y) : 0;
+      const score = Math.min(space, 40) * 2 - dist;
+      if (score > bestScore) { bestScore = score; best = dir; }
+    }
+    return best ? { kind: 'dir', dir: best } : SNAKE.bot(s, seat);
+  },
 
   bot(s, seat) {
     const me = s.snakes[seat];
@@ -1945,12 +2180,37 @@ const MON = {
 };
 
 const ENGINES = { rps: RPS, ttt: TTT, chess: CH, checkers: CK, mines: MINES, arena: ARENA, monopoly: MON, sea: SEA, uno: UNO, domino: DOMINO, snake: SNAKE };
-// Сколько игроков помещается в комнату (у монополии — до четырёх)
-const MAX_SEATS = { monopoly: 4 };
+// Сколько игроков помещается в комнату (монополия — до четырёх, уно — до трёх)
+const MAX_SEATS = { monopoly: 4, uno: 3 };
 // фигурки для монополии: по ним видно, кто где стоит на поле
 const MON_TOKENS = ['hat', 'car', 'paw', 'ship', 'boot', 'gem'];
 const maxSeats = game => MAX_SEATS[game] || 2;
 const BOTS_IN_GAME = 3; // «С ботом» в монополии: человек + три бота
+
+// Уровень ботов: «легко» — ход почти наугад, «обычно» — прежняя логика,
+// «сложно» — усиленная (движок может задать свою через botMove).
+const BOT_LEVELS = ['easy', 'normal', 'hard'];
+const BOT_THINK = { easy: 950, normal: 700, hard: 480 };   // пауза перед ходом бота, мс
+const normLevel = v => (BOT_LEVELS.includes(v) ? v : 'normal');
+
+// случайный допустимый ход — основа «лёгкого» уровня
+function randomMove(eng, state, seat) {
+  const all = (eng.legal ? eng.legal(state, seat) : []) || [];
+  const pool = all.filter(m => m && m.kind !== 'pass');
+  const use = pool.length ? pool : all;
+  if (!use.length) return undefined;
+  return use[Math.floor(Math.random() * use.length)];
+}
+
+function botMove(eng, state, seat, level) {
+  // «легко» — ход почти наугад, дальше движок может вмешаться своей сложной логикой
+  if (level === 'easy') {
+    const mv = randomMove(eng, state, seat);
+    if (mv !== undefined) return mv;
+  }
+  if (eng.botMove) return eng.botMove(state, seat, level);
+  return eng.bot(state, seat);
+}
 const GAME_NAMES = Object.keys(ENGINES);
 
 // =====================================================
@@ -2005,6 +2265,15 @@ async function recordOutcome(room, res) {
       ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name`, [p.user.id, p.user.name, t]);
     await q('INSERT INTO results (game, player_id, outcome, played_at) VALUES ($1, $2, $3, $4)',
       [room.game, p.user.id, outcome, t]);
+    // Змейка: в таблицу рекордов идёт число съеденных яблок
+    if (room.game === 'snake') {
+      const snake = room.state && room.state.snakes && room.state.snakes[p.seat];
+      const score = snake ? snake.score : 0;
+      if (score > 0) {
+        await q('INSERT INTO snake_scores (player_id, name, score, played_at) VALUES ($1, $2, $3, $4)',
+          [p.user.id, p.user.name, score, t]).catch(e => console.error('snake score', e));
+      }
+    }
   }
 }
 
@@ -2076,6 +2345,7 @@ function sendState(room) {
       myTurn: !room.over && eng.current(room.state).includes(p.seat),
       over: room.over,
       outcome,
+      level: room.bot ? normLevel(room.level) : null,
       rematchVotes: room.rematch.size,
       needed: humans,
       reason: res && res.reason ? res.reason : null
@@ -2096,7 +2366,7 @@ function startTicker(room) {
     if (rooms.get(room.code) !== room || room.over) { stopTicker(room); return; }
     const bots = room.players.filter(p => p.bot).map(p => p.seat);
     try {
-      room.state = eng.tick(room.state, bots);
+      room.state = eng.tick(room.state, bots, normLevel(room.level));
     } catch (e) {
       console.error('tick', e);
       stopTicker(room);
@@ -2135,13 +2405,13 @@ function scheduleBot(room) {
   setTimeout(() => {
     if (rooms.get(room.code) !== room || room.over) return;
     if (!eng.current(room.state).includes(seat)) return;
-    const mv = eng.bot(room.state, seat);
+    const mv = botMove(eng, room.state, seat, normLevel(room.level));
     if (mv === undefined) return;
     const ns = eng.apply(room.state, seat, mv);
     if (!ns) return;
     room.state = ns;
     afterChange(room).catch(e => console.error('afterChange', e));
-  }, 700);
+  }, BOT_THINK[normLevel(room.level)]);
 }
 
 function startGame(room) {
@@ -2231,13 +2501,14 @@ async function handleMessage(ws, raw) {
     const code = crypto.randomBytes(3).toString('hex');
     const withBot = msg.type === 'play_bot';
     const room = {
-      code, game: msg.game, bot: withBot, solo: withBot,
+      code, game: msg.game, bot: withBot, solo: withBot, level: normLevel(msg.level),
       players: [], tokens: [],
       state: ENGINES[msg.game].init(1), over: false, rematch: new Set(), started: false
     };
     seatPlayer(room, { ws, user: sess.user, bot: false });
-    // В монополии «с ботом» — полный стол: человек и три бота, в остальных играх один бот
-    const bots = withBot ? (msg.game === 'monopoly' ? Math.min(BOTS_IN_GAME, maxSeats(msg.game) - 1) : 1) : 0;
+    // Где за столом больше двух мест, «с ботом» занимает их все (монополия — три бота,
+    // уно — два), в остальных играх один бот
+    const bots = withBot ? (maxSeats(msg.game) > 2 ? Math.min(BOTS_IN_GAME, maxSeats(msg.game) - 1) : 1) : 0;
     for (let i = 1; i <= bots; i++) seatPlayer(room, { ws: null, user: botUser(i - 1), bot: true });
     rooms.set(code, room);
     sess.roomCode = code;
@@ -2254,8 +2525,9 @@ async function handleMessage(ws, raw) {
     leaveRoom(ws);
     seatPlayer(room, { ws, user: sess.user, bot: false });
     sess.roomCode = room.code;
-    // в монополии создатель сам нажимает «Начать игру», чтобы собрать до четырёх человек
-    if (room.game === 'monopoly') return sendRoomInfo(room);
+    // в многоместных играх (монополия, уно) создатель сам нажимает «Начать игру»,
+    // чтобы собрать полный стол
+    if (maxSeats(room.game) > 2) return sendRoomInfo(room);
     return startGame(room);
   }
 
@@ -2281,7 +2553,7 @@ async function handleMessage(ws, raw) {
   }
 
   if (msg.type === 'add_bot') {
-    if (room.game !== 'monopoly') return;
+    if (maxSeats(room.game) <= 2) return;
     if (room.started) return send(ws, { type: 'error', message: 'Партия уже началась' });
     if (me.seat !== room.players[0].seat) return send(ws, { type: 'error', message: 'Место добивает создатель комнаты' });
     const max = maxSeats(room.game);

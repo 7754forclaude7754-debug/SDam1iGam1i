@@ -124,6 +124,27 @@ h3 { margin: 10px 0 4px; font-size: 15px; font-weight: 700; }
 }
 .theme-btn .m3i { width: 20px; height: 20px; vertical-align: 0; }
 .theme-btn:active { transform: scale(.94); }
+.tools { display: flex; align-items: center; gap: 8px; flex: 0 0 auto; }
+.icon-btn {
+  width: 42px; height: 42px; padding: 0; border: 0; border-radius: 50%;
+  background: var(--surface-high); color: var(--on-surface); cursor: pointer;
+  display: inline-grid; place-items: center;
+  transition: transform .25s var(--spring), background-color .3s var(--emph), color .3s var(--emph);
+}
+.icon-btn .m3i { width: 21px; height: 21px; }
+.icon-btn:active { transform: scale(.92); }
+.icon-btn.off { color: var(--on-surface-variant); background: var(--surface-highest); }
+
+/* Сложность ботов: одна настройка на все игры «с ботом» */
+.levelRow { display: flex; align-items: center; gap: 8px; margin: 0 0 14px; flex-wrap: wrap; }
+.levelLabel { font-size: 13.5px; color: var(--on-surface-variant); }
+.levelBtn {
+  font: inherit; font-size: 13.5px; font-weight: 600; padding: 8px 14px; border: 0; border-radius: 999px;
+  background: var(--surface-high); color: var(--on-surface-variant); cursor: pointer;
+  transition: background-color .25s var(--emph), color .25s var(--emph), transform .25s var(--spring);
+}
+.levelBtn:active { transform: scale(.95); }
+.levelBtn.on { background: var(--secondary-container); color: var(--on-surface); box-shadow: inset 0 0 0 2px var(--tertiary); }
 
 /* Статус */
 #status {
@@ -332,6 +353,14 @@ h3 { margin: 10px 0 4px; font-size: 15px; font-weight: 700; }
 .unoDot.c-r { background: #c62828; } .unoDot.c-y { background: #f9a825; }
 .unoDot.c-g { background: #2e7d32; } .unoDot.c-b { background: #1565c0; }
 .unoUno { font-weight: 800; letter-spacing: .06em; color: var(--tertiary); }
+.unoFoes { display: flex; flex-direction: column; gap: 8px; }
+.unoFoe { display: flex; align-items: center; gap: 10px; padding: 6px 10px; border-radius: 14px; background: var(--surface-high); }
+.unoFoe.now { box-shadow: inset 0 0 0 2px var(--tertiary); }
+.unoFoe .unoName { font-size: 13px; font-weight: 600; min-width: 56px; max-width: 96px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.unoFoe .unoBacks { min-height: 0; flex: 1 1 auto; }
+.unoFoe .unoBacks .unoCard { width: 26px; height: 40px; margin-left: -18px; border-radius: 6px; }
+.unoFoe .unoBacks .unoCard:first-child { margin-left: 0; }
+.unoFoe .unoCount { font-size: 12.5px; color: var(--on-surface-variant); font-variant-numeric: tabular-nums; }
 .unoPile { background: none; border: 0; padding: 0; display: flex; flex-direction: column; align-items: center; gap: 6px; }
 .unoPile .unoCard.deck { cursor: pointer; }
 .unoPile .unoCard.deck { transition: transform .16s ease, box-shadow .16s ease; }
@@ -399,6 +428,17 @@ h3 { margin: 10px 0 4px; font-size: 15px; font-weight: 700; }
 .snakePad button[data-dir="down"] { grid-area: 2 / 2; }
 .snakePad button[data-dir="right"] { grid-area: 2 / 3; }
 .snakeHint { font-size: 12.5px; color: var(--on-surface-variant); max-width: 260px; }
+.snakeBoard { margin-top: 14px; padding: 12px 14px; border-radius: 18px; background: var(--surface-high); }
+.snakeBoardHead { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; margin-bottom: 8px; }
+.snakeBoardHead b { font-size: 15px; }
+.snakeBoardHead span { font-size: 12.5px; color: var(--on-surface-variant); }
+.snakeBoardList { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.snakeBoardRow { display: flex; align-items: center; gap: 10px; font-size: 13.5px; }
+.snakeBoardRow .pos { min-width: 22px; color: var(--on-surface-variant); font-variant-numeric: tabular-nums; }
+.snakeBoardRow .who { flex: 1 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.snakeBoardRow .pts { font-weight: 700; font-variant-numeric: tabular-nums; }
+.snakeBoardRow.me .who { color: var(--tertiary); }
+.snakeBoardEmpty { font-size: 13px; color: var(--on-surface-variant); }
 @media (max-width: 520px) {
   .snakePad { grid-template-columns: repeat(3, 40px); grid-template-rows: repeat(3, 40px); }
 }
@@ -432,6 +472,13 @@ h3 { margin: 10px 0 4px; font-size: 15px; font-weight: 700; }
 /* Игровая зона */
 .stage { position: relative; margin-top: 10px; padding: 18px; border-radius: 28px; background: var(--surface-high); text-align: center; box-shadow: var(--shadow); }
 .gametitle { font-size: 18px; font-weight: 700; margin-bottom: 4px; }
+.gametop { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.botBadge {
+  font-size: 11.5px; font-weight: 700; letter-spacing: .02em; text-transform: uppercase;
+  padding: 4px 10px; border-radius: 999px; background: var(--surface-highest); color: var(--on-surface-variant);
+  white-space: nowrap;
+}
+.botBadge.lv-hard { color: var(--tertiary); box-shadow: inset 0 0 0 1.5px var(--tertiary); }
 .prompt { font-size: 15px; color: var(--on-surface-variant); margin-bottom: 10px; min-height: 20px; }
 .stagebar { display: flex; justify-content: center; gap: 8px; flex-wrap: wrap; margin: 6px 0 10px; }
 .rules { margin: 10px auto 0; max-width: 420px; text-align: left; font-size: 14px; line-height: 1.5; padding-top: 10px; border-top: 1px solid var(--surface-highest); }
@@ -844,6 +891,18 @@ h3 { margin: 10px 0 4px; font-size: 15px; font-weight: 700; }
       <path d="M3.6 12h10.8M11.2 8.4 14.8 12l-3.6 3.6"/>
     </g>
   </symbol>
+  <symbol id="i-sound" viewBox="0 0 24 24">
+    <g fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M4.4 9.6h3.2L12 6.2v11.6l-4.4-3.4H4.4z"/>
+      <path d="M15.4 9.3a4 4 0 0 1 0 5.4M18.1 6.6a7.7 7.7 0 0 1 0 10.8"/>
+    </g>
+  </symbol>
+  <symbol id="i-mute" viewBox="0 0 24 24">
+    <g fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M4.4 9.6h3.2L12 6.2v11.6l-4.4-3.4H4.4z"/>
+      <path d="m15.9 9.5 4.3 5M20.2 9.5 15.9 14.5"/>
+    </g>
+  </symbol>
   <symbol id="i-rock" viewBox="0 0 24 24">
     <g fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
       <path d="M12 3.4 19.4 8v8L12 20.6 4.6 16V8Z"/>
@@ -906,7 +965,10 @@ h3 { margin: 10px 0 4px; font-size: 15px; font-weight: 700; }
     <div class="kicker" id="greet">Подключение...</div>
     <div class="titlerow">
       <h1>Мини-игры</h1>
-      <button class="theme-btn" id="themeBtn" onclick="toggleTheme()"><svg class="m3i" aria-hidden="true" focusable="false"><use href="#i-moon"></use></svg><span>Тёмная тема</span></button>
+      <div class="tools">
+        <button class="icon-btn" id="soundBtn" onclick="toggleSound()" title="Звук и вибрация" aria-label="Звук и вибрация" aria-pressed="true"><svg class="m3i" aria-hidden="true" focusable="false"><use href="#i-sound"></use></svg></button>
+        <button class="theme-btn" id="themeBtn" onclick="toggleTheme()"><svg class="m3i" aria-hidden="true" focusable="false"><use href="#i-moon"></use></svg><span>Тёмная тема</span></button>
+      </div>
     </div>
   </header>
 
@@ -914,6 +976,12 @@ h3 { margin: 10px 0 4px; font-size: 15px; font-weight: 700; }
 
   <!-- Меню -->
   <section id="menu">
+    <div class="levelRow" id="levelRow" role="group" aria-label="Сложность ботов">
+      <span class="levelLabel">Бот:</span>
+      <button class="levelBtn" data-level="easy" onclick="setBotLevel('easy')" aria-pressed="false">Легко</button>
+      <button class="levelBtn on" data-level="normal" onclick="setBotLevel('normal')" aria-pressed="true">Обычно</button>
+      <button class="levelBtn" data-level="hard" onclick="setBotLevel('hard')" aria-pressed="false">Сложно</button>
+    </div>
     <div class="games">
       <div class="gcard mines">
         <div class="ghead"><div class="gicon"><svg class="m3i" aria-hidden="true" focusable="false"><use href="#i-bomb"></use></svg></div><div><div class="gtitle">Сапёр вдвоём</div><div class="gsub">Открывайте клетки по очереди и не подорвитесь</div></div></div>
@@ -1008,7 +1076,7 @@ h3 { margin: 10px 0 4px; font-size: 15px; font-weight: 700; }
   <!-- Игра -->
   <section id="game" class="hidden">
     <div class="stage">
-      <div class="gametitle" id="gameTitle"></div>
+      <div class="gametop"><div class="gametitle" id="gameTitle"></div><div class="botBadge hidden" id="botBadge"></div></div>
       <div class="prompt" id="prompt"></div>
       <div class="prompt" id="mark"></div>
       <div class="stagebar">
@@ -1018,7 +1086,7 @@ h3 { margin: 10px 0 4px; font-size: 15px; font-weight: 700; }
       <div class="rules hidden" id="rules"></div>
 
       <div id="monoLobby" class="hidden">
-        <div class="gametitle">Лобби монополии</div>
+        <div class="gametitle" id="lobbyTitle">Лобби монополии</div>
         <div class="moLobbyHint" id="moLobbyHint"></div>
         <div class="moLobbyList" id="moLobbyList"></div>
         <div class="gactions">
@@ -1067,7 +1135,8 @@ h3 { margin: 10px 0 4px; font-size: 15px; font-weight: 700; }
       </div>
       <div id="unoArea" class="hidden">
         <div class="unoWrap">
-          <div>
+          <div id="unoFoes" class="unoFoes hidden"></div>
+          <div id="unoFoeRow">
             <div class="unoLabel">Соперник</div>
             <div class="unoRow">
               <div class="unoBacks" id="unoBacks"></div>
@@ -1130,6 +1199,10 @@ h3 { margin: 10px 0 4px; font-size: 15px; font-weight: 700; }
             </div>
             <div class="snakeHint">Стрелки или WASD на клавиатуре, свайпы по полю и кнопки — на телефоне.</div>
           </div>
+          <div class="snakeBoard" id="snakeBoard">
+            <div class="snakeBoardHead"><b>🏆 Рекорды</b><span id="snakeBest"></span></div>
+            <ol class="snakeBoardList" id="snakeTopList"><li class="snakeBoardEmpty">Загрузка...</li></ol>
+          </div>
         </div>
       </div>
 
@@ -1181,6 +1254,128 @@ function icon(name, cls) {
     '<use href="#i-' + name + '"></use></svg>';
 }
 initTheme();
+
+// ---- Звук и вибрация ----
+// Короткие синтезированные сигналы (без звуковых файлов) и отдача: сначала
+// нативная вибрация Telegram, иначе navigator.vibrate.
+const SND_KEY = 'mg_sound';
+let soundOn = true;
+try { soundOn = localStorage.getItem(SND_KEY) !== 'off'; } catch (e) {}
+let audioCtx = null;
+let audioOff = false;
+
+function audio() {
+  if (audioCtx || audioOff) return audioCtx;
+  const Ctor = window.AudioContext || window.webkitAudioContext;
+  if (!Ctor) { audioOff = true; return null; }
+  try { audioCtx = new Ctor(); } catch (e) { audioOff = true; audioCtx = null; }
+  return audioCtx;
+}
+
+function tone(freq, dur, opts) {
+  const o = opts || {};
+  if (!soundOn) return;
+  const ctx = audio();
+  if (!ctx) return;
+  if (ctx.state === 'suspended' && ctx.resume) { try { ctx.resume(); } catch (e) {} }
+  try {
+    const t = ctx.currentTime + (o.delay || 0);
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = o.type || 'triangle';
+    osc.frequency.setValueAtTime(freq, t);
+    if (o.to) osc.frequency.exponentialRampToValueAtTime(o.to, t + dur);
+    gain.gain.setValueAtTime(0.0001, t);
+    gain.gain.exponentialRampToValueAtTime(o.gain || .05, t + .012);
+    gain.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(t);
+    osc.stop(t + dur + .03);
+  } catch (e) {}
+}
+
+const HAPTIC_VIBRO = { light: 12, medium: 26, heavy: 45, win: [16, 46, 16], lose: [42], draw: [18, 34, 18] };
+
+function haptic(kind) {
+  if (!soundOn) return;
+  const h = tg && tg.HapticFeedback;
+  if (h) {
+    try {
+      if (kind === 'win') return h.notificationOccurred('success');
+      if (kind === 'lose') return h.notificationOccurred('error');
+      if (kind === 'draw') return h.notificationOccurred('warning');
+      return h.impactOccurred(kind === 'heavy' ? 'heavy' : kind === 'medium' ? 'medium' : 'light');
+    } catch (e) {}
+  }
+  if (navigator.vibrate) {
+    const pattern = HAPTIC_VIBRO[kind];
+    if (pattern) { try { navigator.vibrate(pattern); } catch (e) {} }
+  }
+}
+
+// звуки игры: тихий сигнал своего хода, яблоко в змейке, итог партии, ошибка хода
+function sfx(name) {
+  if (!soundOn) return;
+  if (name === 'turn') { tone(680, .07, { gain: .04 }); haptic('light'); }
+  else if (name === 'eat') { tone(900, .07, { gain: .03, to: 1240, type: 'square' }); haptic('light'); }
+  else if (name === 'tap') { tone(540, .05, { gain: .03 }); }
+  else if (name === 'error') { tone(210, .16, { gain: .04, to: 150, type: 'sawtooth' }); haptic('heavy'); }
+  else if (name === 'win') { tone(523, .12, { gain: .05 }); tone(784, .18, { gain: .05, delay: .11 }); haptic('win'); }
+  else if (name === 'lose') { tone(330, .18, { gain: .05, to: 220 }); haptic('lose'); }
+  else if (name === 'draw') { tone(440, .13, { gain: .04 }); haptic('draw'); }
+}
+
+function paintSoundBtn() {
+  const btn = $('soundBtn');
+  if (!btn) return;
+  btn.classList.toggle('off', !soundOn);
+  btn.setAttribute('aria-pressed', soundOn ? 'true' : 'false');
+  btn.title = soundOn ? 'Звук и вибрация включены' : 'Звук и вибрация выключены';
+  const use = btn.querySelector('use');
+  if (use) use.setAttribute('href', soundOn ? '#i-sound' : '#i-mute');
+}
+
+function toggleSound() {
+  soundOn = !soundOn;
+  try { localStorage.setItem(SND_KEY, soundOn ? 'on' : 'off'); } catch (e) {}
+  paintSoundBtn();
+  if (soundOn) sfx('tap');
+}
+
+// в браузерах звук просыпается только после первого касания
+document.addEventListener('pointerdown', () => {
+  const ctx = audio();
+  if (ctx && ctx.state === 'suspended' && ctx.resume) { try { ctx.resume(); } catch (e) {} }
+}, { passive: true });
+
+paintSoundBtn();
+
+// ---- Сложность ботов ----
+const LEVEL_KEY = 'mg_level';
+const LEVELS = ['easy', 'normal', 'hard'];
+const LEVEL_RU = { easy: 'легко', normal: 'обычно', hard: 'сложно' };
+let botLevel = 'normal';
+try { const savedLevel = localStorage.getItem(LEVEL_KEY); if (LEVELS.includes(savedLevel)) botLevel = savedLevel; } catch (e) {}
+
+function paintLevel() {
+  document.querySelectorAll('.levelBtn').forEach(btn => {
+    const on = btn.dataset.level === botLevel;
+    btn.classList.toggle('on', on);
+    btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+  });
+}
+
+function setBotLevel(level) {
+  if (!LEVELS.includes(level)) return;
+  botLevel = level;
+  try { localStorage.setItem(LEVEL_KEY, level); } catch (e) {}
+  paintLevel();
+  sfx('tap');
+}
+
+paintLevel();
+
 const GAMES = { monopoly: 'Монополия', arena: 'Арена башен', mines: 'Сапёр вдвоём', rps: 'Камень, ножницы, бумага', ttt: 'Крестики-нолики', chess: 'Шахматы', checkers: 'Шашки', sea: 'Морской бой', uno: 'Уно', domino: 'Домино', snake: 'Змейка-дуэль' };
 const trip = (w, l, d) =>
   `<span class="trip"><b class="w">${w}</b><span class="s">/</span><b class="l">${l}</b><span class="s">/</span><b>${d}</b></span>`;
@@ -1554,10 +1749,11 @@ const moSeatCls = seat => 'p' + (seat % 4);
 
 function renderMonoLobby(m) {
   $('monoLobby').classList.remove('hidden');
-  $('monoArea').classList.add('hidden');
-  $('gridArea').classList.add('hidden');
-  $('rpsArea').classList.add('hidden');
-  $('arBar').classList.add('hidden');
+  // пока идёт набор стола, игровые поля не нужны
+  ['monoArea', 'gridArea', 'rpsArea', 'arBar', 'seaArea', 'unoArea', 'dominoArea', 'snakeArea']
+    .forEach(id => { const el = $(id); if (el) el.classList.add('hidden'); });
+  const isMono = m.game === 'monopoly';
+  $('lobbyTitle').textContent = isMono ? 'Лобби монополии' : 'Лобби ' + (GAMES[m.game] || '');
   moRoom = m;
   moTokens = {};
   (m.seats || []).forEach(s => { if (s.token) moTokens[s.seat] = s.token; });
@@ -1565,9 +1761,10 @@ function renderMonoLobby(m) {
   const max = m.max || 4;
   let rows = seats.map(s => {
     const mine = s.seat === m.seat;
-    return `<div class="moLobbyRow ${moSeatCls(s.seat)}${mine ? ' mine' : ''}" style="--pc: var(--pl${s.seat % 4})"${mine && !s.bot ? ' onclick="cycleMonoToken()" role="button" tabindex="0"' : ''}>
-      ${moPiece(s.seat)}${escapeHtml(s.name)}${s.bot ? ' · бот' : ''}${mine ? ' · вы' : ''}
-      <span class="moLobbyHint2">${mine && !s.bot ? 'сменить ▸' : (MO_TOKEN_NAMES[s.token] || '')}</span></div>`;
+    const canPick = isMono && mine && !s.bot;
+    return `<div class="moLobbyRow ${moSeatCls(s.seat)}${mine ? ' mine' : ''}" style="--pc: var(--pl${s.seat % 4})"${canPick ? ' onclick="cycleMonoToken()" role="button" tabindex="0"' : ''}>
+      ${isMono ? moPiece(s.seat) : ''}${escapeHtml(s.name)}${s.bot ? ' · бот' : ''}${mine ? ' · вы' : ''}
+      <span class="moLobbyHint2">${canPick ? 'сменить ▸' : (isMono ? (MO_TOKEN_NAMES[s.token] || '') : '')}</span></div>`;
   }).join('');
   for (let i = seats.length; i < max; i++) {
     rows += `<div class="moLobbyRow empty">Свободное место</div>`;
@@ -1578,9 +1775,11 @@ function renderMonoLobby(m) {
   $('moStartBtn').classList.toggle('hidden', !canStart);
   $('moBotBtn').classList.toggle('hidden', !(isHost && seats.length < max));
   let hint;
-  if (seats.length < 2) hint = `Позовите друзей по коду <span class="moCode">${escapeHtml(m.code)}</span> или добавьте бота — до ${max} игроков.`;
+  const what = isMono ? 'игроков' : 'игроков за столом';
+  if (seats.length < 2) hint = `Позовите друзей по коду <span class="moCode">${escapeHtml(m.code)}</span> или добавьте бота — до ${max} ${what}.`;
   else if (isHost && seats.length === 2) hint = `Можно играть один на один. Хотите компанию — добавьте ботов или позовите друга по коду <span class="moCode">${escapeHtml(m.code)}</span>.`;
-  else if (isHost) hint = `Можно начинать вдвоём или подождать ещё игроков (сейчас ${seats.length} из ${max}).`;
+  else if (isHost && seats.length < max) hint = `Можно начинать вдвоём или подождать ещё игроков (сейчас ${seats.length} из ${max}). Код: <span class="moCode">${escapeHtml(m.code)}</span>`;
+  else if (isHost) hint = `Стол полон (${seats.length} из ${max}) — жмите «Начать игру».`;
   else hint = `Ждём, когда создатель комнаты начнёт игру. Код: <span class="moCode">${escapeHtml(m.code)}</span>`;
   $('moLobbyHint').innerHTML = hint;
   $('gameTitle').textContent = GAMES[m.game] || 'Монополия';
@@ -1793,16 +1992,16 @@ function escapeHtml(s) {
 }
 
 // ---- Команды из меню ----
-function createRoom(game) { send({ type: 'create_room', game }); }
+function createRoom(game) { send({ type: 'create_room', game, level: botLevel }); }
 function playBot(game) {
   // Монополия: сначала стол с одним ботом — один на один уже можно играть,
   // а свободные места добиваются кнопкой «Добавить бота» (до четырёх).
   if (game === 'monopoly') {
-    send({ type: 'create_room', game });
+    send({ type: 'create_room', game, level: botLevel });
     setTimeout(() => send({ type: 'add_bot' }), 120);
     return;
   }
-  send({ type: 'play_bot', game });
+  send({ type: 'play_bot', game, level: botLevel });
 }
 function joinRoom() { send({ type: 'join_room', code: $('code').value.trim() }); }
 function move(m) { send({ type: 'move', move: m }); }
@@ -1861,6 +2060,12 @@ function renderOverlay() {
 function renderGame() {
   if (!G) return;
   $('gameTitle').textContent = GAMES[G.game];
+  const lv = G.level;
+  $('botBadge').classList.toggle('hidden', !lv);
+  if (lv) {
+    $('botBadge').textContent = 'Бот: ' + (LEVEL_RU[lv] || lv);
+    $('botBadge').className = 'botBadge' + (lv === 'hard' ? ' lv-hard' : '');
+  }
   $('rpsArea').classList.toggle('hidden', G.game !== 'rps');
   $('gridArea').classList.toggle('hidden', G.game === 'rps' || G.game === 'monopoly' || G.game === 'sea' || G.game === 'uno' || G.game === 'domino' || G.game === 'snake');
   $('seaArea').classList.toggle('hidden', G.game !== 'sea');
@@ -2159,11 +2364,49 @@ function renderUno() {
   const canDraw = legal.some(m => m.kind === 'draw');
   const canPass = legal.some(m => m.kind === 'pass');
 
-  // рука соперника: только рубашки и количество
-  const backs = $('unoBacks');
-  backs.innerHTML = '';
-  for (let i = 0; i < Math.min(v.enemyCount, 10); i++) {
-    backs.appendChild(unoCardNode({ c: 'w', v: '' }, 'back'));
+  // соперники: вдвоём — одна рука рубашками, втроём — строка на каждого
+  const foes = v.opponents || [{ seat: 1 - G.seat, count: v.enemyCount }];
+  const many = foes.length > 1;
+  $('unoFoes').classList.toggle('hidden', !many);
+  $('unoFoeRow').classList.toggle('hidden', many);
+  if (many) {
+    const box = $('unoFoes');
+    box.innerHTML = '';
+    foes.forEach(foe => {
+      const row = document.createElement('div');
+      row.className = 'unoFoe' + (!G.over && v.turn === foe.seat ? ' now' : '');
+      row.dataset.seat = foe.seat;
+      const name = document.createElement('span');
+      name.className = 'unoName';
+      name.textContent = (G.names && G.names[foe.seat]) || ('Игрок ' + (foe.seat + 1));
+      const backs = document.createElement('div');
+      backs.className = 'unoBacks';
+      for (let i = 0; i < Math.min(foe.count, 8); i++) {
+        backs.appendChild(unoCardNode({ c: 'w', v: '' }, 'back'));
+      }
+      const count = document.createElement('span');
+      count.className = 'unoCount';
+      count.textContent = foe.count + ' ' + unoCardsWord(foe.count);
+      row.appendChild(name);
+      row.appendChild(backs);
+      row.appendChild(count);
+      if (foe.count === 1) {
+        const uno = document.createElement('span');
+        uno.className = 'unoUno';
+        uno.textContent = 'УНО!';
+        row.appendChild(uno);
+      }
+      box.appendChild(row);
+    });
+    const others = foes.map(foe => foe.count).join(' и ');
+    $('mark').textContent = `В руке: ${v.myCount} · у соперников: ${others}`;
+  } else {
+    const backs = $('unoBacks');
+    backs.innerHTML = '';
+    for (let i = 0; i < Math.min(v.enemyCount, 10); i++) {
+      backs.appendChild(unoCardNode({ c: 'w', v: '' }, 'back'));
+    }
+    $('mark').textContent = `В руке: ${v.myCount} · У соперника: ${v.enemyCount}`;
   }
   $('unoEnemyCount').textContent = v.enemyCount + ' ' + unoCardsWord(v.enemyCount);
   $('unoEnemyUno').classList.toggle('hidden', v.enemyCount !== 1);
@@ -2213,12 +2456,12 @@ function renderUno() {
     bar.appendChild(b);
   }
 
+  const turnName = G.names && G.names[v.turn];
   $('prompt').textContent = G.over ? ''
     : v.picking ? 'Выберите цвет'
     : v.drew !== null ? 'Взяли карту: сыграйте её или пропустите ход'
     : G.myTurn ? 'Ваш ход: выберите карту'
-    : 'Ход соперника';
-  $('mark').textContent = `В руке: ${v.myCount} · У соперника: ${v.enemyCount}`;
+    : (many && turnName ? 'Ходит ' + turnName : 'Ход соперника');
   renderOverlay();
 }
 
@@ -2341,6 +2584,51 @@ function snakeDir(dir) {
   move({ kind: 'dir', dir });
 }
 
+// ---- Рекорды Змейки ----
+let snakeTopLoaded = false;   // таблица подгружается один раз за сессию
+let snakeTopFinal = false;    // после финала обновляем ещё раз
+const SNAKE_BEST_KEY = 'snake_best';
+
+function snakeBest() {
+  try { return Number(localStorage.getItem(SNAKE_BEST_KEY) || 0) || 0; } catch (e) { return 0; }
+}
+function saveSnakeBest(score) {
+  if (!(score > snakeBest())) return;
+  try { localStorage.setItem(SNAKE_BEST_KEY, String(score)); } catch (e) {}
+}
+function renderSnakeTop(rows) {
+  const list = $('snakeTopList');
+  if (!list) return;
+  const me = (G && G.names && G.names[G.seat]) || '';
+  const best = snakeBest();
+  $('snakeBest').textContent = best ? 'ваш рекорд: ' + best : '';
+  if (!rows.length) {
+    list.innerHTML = '<li class="snakeBoardEmpty">Пока пусто — сыграйте партию и попадите в таблицу.</li>';
+    return;
+  }
+  list.innerHTML = rows.slice(0, 5).map((row, i) =>
+    '<li class="snakeBoardRow' + (row.name && row.name === me ? ' me' : '') + '">' +
+    '<span class="pos">' + (i + 1) + '.</span>' +
+    '<span class="who">' + escapeHtml(row.name || 'Игрок') + '</span>' +
+    '<span class="pts">' + (Number(row.score) || 0) + '</span></li>').join('');
+}
+function loadSnakeTop() {
+  if (typeof fetch !== 'function') return renderSnakeTop([]);
+  fetch('/api/snake/top')
+    .then(r => r.json())
+    .then(data => renderSnakeTop((data && data.top) || []))
+    .catch(() => renderSnakeTop([]));
+}
+function refreshSnakeTop() {
+  if (!snakeTopLoaded) { snakeTopLoaded = true; loadSnakeTop(); }
+  if (G && G.over && !snakeTopFinal) {
+    snakeTopFinal = true;
+    saveSnakeBest((G.view && G.view.myScore) || 0);
+    loadSnakeTop();
+  }
+  if (G && !G.over) snakeTopFinal = false;
+}
+
 function renderSnake() {
   const v = G.view;
   const grid = $('snakeGrid');
@@ -2385,6 +2673,7 @@ function renderSnake() {
     : v.snakes[meSeat].alive ? 'Ваша змейка ползёт — рулите стрелками'
     : 'Ваша змейка разбилась';
   $('mark').textContent = `Шагов: ${v.steps}`;
+  refreshSnakeTop();
   renderOverlay();
 }
 
@@ -2657,8 +2946,22 @@ function statusFor(g) {
   return g.myTurn ? 'Ваш ход' : 'Ждём соперника';
 }
 
+// ---- Звуки на события партии ----
+function playSounds(prev, next) {
+  if (next.over) {
+    if (!prev || !prev.over) sfx(next.outcome === 'win' ? 'win' : next.outcome === 'loss' ? 'lose' : 'draw');
+    return;
+  }
+  if (!prev || prev.over) return;
+  if (next.game === 'snake') {
+    if ((next.view.myScore || 0) > (prev.view.myScore || 0)) sfx('eat');
+    return;
+  }
+  if (next.myTurn && !prev.myTurn) sfx('turn');
+}
+
 function handle(m) {
-  if (m.type === 'error') return setStatus(m.message);
+  if (m.type === 'error') { sfx('error'); return setStatus(m.message); }
 
   if (m.type === 'authed') {
     $('greet').textContent = 'Привет, ' + m.user.name;
@@ -2673,8 +2976,8 @@ function handle(m) {
     showGame();
     $('gameTitle').textContent = GAMES[m.game];
     hideOverlay();
-    if (m.game === 'monopoly') {
-      // до четырёх игроков: показываем лобби, старт — по кнопке создателя
+    if ((m.max || 2) > 2) {
+      // многоместные игры (монополия до четырёх, уно до трёх): лобби и старт хозяина
       renderMonoLobby(m);
       setStatus(m.waiting ? 'Код комнаты: ' + m.code + '. Позовите друзей — до ' + (m.max || 4) + ' игроков' : 'Игра началась');
       return;
@@ -2692,7 +2995,9 @@ function handle(m) {
   }
 
   if (m.type === 'state') {
+    const prev = G;
     G = m;
+    playSounds(prev, m);
     if (!m.myTurn) { sel = null; ckSel = []; arSel = null; }
     showGame();
     renderGame();

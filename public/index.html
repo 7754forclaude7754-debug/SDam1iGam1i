@@ -1306,37 +1306,78 @@ function arPass() {
 }
 
 // ---- Появление мини-игр при прокрутке ----
-let revealObserver = null;
+// Считаем видимость сами, по геометрии: IntersectionObserver в веб-вью Telegram
+// приходит с задержкой, из-за этого меню открывалось пустым, а между карточками
+// оставались «дырки». Здесь состояние карточки всегда следует за её положением.
+const REVEAL_BOTTOM = .94;        // ниже этой доли экрана карточка ещё «за кадром»
+let revealBound = false;
+let revealQueued = false;
+
+function revealBandBottom() {
+  const vh = (typeof window !== 'undefined' && (window.innerHeight || (document.documentElement && document.documentElement.clientHeight))) || 0;
+  return vh * REVEAL_BOTTOM;
+}
+
+function revealCardsNow() {
+  if (typeof document === 'undefined') return;
+  const cards = [...document.querySelectorAll('.gcard')];
+  if (!cards.length) return;
+  const bottom = revealBandBottom();
+  let shown = 0;
+  for (const card of cards) {
+    const r = card.getBoundingClientRect();
+    // карточка в кадре, если ещё не ушла вверх и уже вошла снизу.
+    // нулевой прямоугольник (меню ещё не отрисовано) считаем видимым:
+    // лучше показать карточку, чем оставить пустой экран
+    const visible = (r.width === 0 && r.height === 0) || (r.bottom > 0 && r.top < bottom);
+    card.classList.toggle('in', visible);
+    if (visible) {
+      card.style.setProperty('--d', String(shown % 4));   // каскад по порядку в кадре
+      shown++;
+    }
+  }
+}
+
+function revealQueue() {
+  if (revealQueued) return;
+  revealQueued = true;
+  const run = () => { revealQueued = false; revealCardsNow(); };
+  if (typeof requestAnimationFrame === 'function') requestAnimationFrame(run);
+  else setTimeout(run, 16);
+}
 
 function initCardReveal(reset) {
   if (typeof document === 'undefined') return;
   const cards = [...document.querySelectorAll('.gcard')];
   if (!cards.length) return;
 
-  // без IntersectionObserver или при reduced-motion просто показываем всё сразу
-  if (reduceMotion || typeof IntersectionObserver !== 'function') {
+  // без анимации карточки просто на месте
+  if (reduceMotion) {
     cards.forEach(card => card.classList.remove('reveal', 'in'));
     return;
-  }
-
-  if (!revealObserver) {
-    revealObserver = new IntersectionObserver(entries => {
-      // появившиеся в кадре — проявляются каскадом
-      entries.filter(e => e.isIntersecting).forEach((e, i) => {
-        e.target.style.setProperty('--d', String(i));   // соседние карточки идут с шагом 70 мс
-        e.target.classList.add('in');
-      });
-      // ушедшие из кадра — прячутся (прокрутка вниз и вверх работает одинаково)
-      entries.filter(e => !e.isIntersecting).forEach(e => e.target.classList.remove('in'));
-    }, { threshold: .15, rootMargin: '0px 0px -6% 0px' });
   }
 
   cards.forEach((card, i) => {
     if (reset) card.classList.remove('in');
     card.classList.add('reveal');
     card.style.setProperty('--d', String(i % 4));
-    revealObserver.observe(card);   // наблюдаем постоянно: карточки возвращаются при прокрутке назад
   });
+
+  // первый экран показываем сразу, не дожидаясь ни одного события
+  revealCardsNow();
+
+  if (!revealBound && typeof window !== 'undefined') {
+    revealBound = true;
+    // capture ловит прокрутку и самого окна, и внутренних контейнеров
+    window.addEventListener('scroll', revealQueue, { passive: true, capture: true });
+    window.addEventListener('resize', revealQueue, { passive: true });
+    window.addEventListener('orientationchange', revealQueue, { passive: true });
+    document.addEventListener('visibilitychange', revealQueue);
+  }
+
+  // шрифты и адресная строка могут сдвинуть вёрстку уже после отрисовки
+  setTimeout(revealCardsNow, 120);
+  setTimeout(revealCardsNow, 400);
 }
 
 // ---- Эффекты карточек: наклон за курсором, прожектор, волна нажатия ----

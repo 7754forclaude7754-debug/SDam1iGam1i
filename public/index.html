@@ -188,6 +188,7 @@ h3 { margin: 10px 0 4px; font-size: 15px; font-weight: 700; }
 .gcard.sea { background: var(--primary-container); color: var(--on-primary-container); }
 .gcard.uno { background: var(--secondary-container); color: var(--on-secondary-container); }
 .gcard.domino { background: var(--surface-highest); color: var(--on-surface); }
+.gcard.snake { background: var(--tertiary-container); color: var(--on-tertiary-container); }
 .ghead { display: flex; align-items: center; gap: 14px; }
 
 /* Плитка-иконка: тональный контейнер, форма «squircle» с морфингом при нажатии */
@@ -215,6 +216,7 @@ h3 { margin: 10px 0 4px; font-size: 15px; font-weight: 700; }
 .gcard.sea .gicon { --tile-bg: var(--primary); --tile-fg: var(--on-primary); }
 .gcard.uno .gicon { --tile-bg: var(--secondary); --tile-fg: var(--on-secondary); }
 .gcard.domino .gicon { --tile-bg: var(--primary); --tile-fg: var(--on-primary); }
+.gcard.snake .gicon { --tile-bg: var(--tertiary); --tile-fg: var(--on-tertiary); }
 /* M3 Expressive: на наведении углы «проявляются» — скругление уходит от squircle к чёткому квадрату */
 @media (hover: hover) {
   .gcard:hover {
@@ -368,6 +370,37 @@ h3 { margin: 10px 0 4px; font-size: 15px; font-weight: 700; }
 @media (max-width: 520px) {
   .domHalf { width: 23px; height: 44px; padding: 4px; }
   .domPip { width: 4px; height: 4px; }
+}
+
+/* Змейка-дуэль */
+.snakeWrap { display: flex; flex-direction: column; gap: 10px; }
+.snakeTop { display: flex; gap: 14px; flex-wrap: wrap; align-items: center; }
+.snakeScore { display: inline-flex; align-items: center; gap: 7px; font-size: 13.5px; color: var(--on-surface); }
+.snakeScore b { font-variant-numeric: tabular-nums; }
+.snakeDot { width: 11px; height: 11px; border-radius: 3px; display: inline-block; }
+.snakeDot.me { background: #43a047; }
+.snakeDot.foe { background: #ef5350; }
+.snakeGrid { display: grid; gap: 1px; width: 100%; aspect-ratio: 1; padding: 6px; border-radius: 14px;
+  background: var(--surface-high); touch-action: none; }
+.snCell { border-radius: 22%; background: rgba(128, 128, 128, .12); }
+.snCell.me { background: #43a047; }
+.snCell.foe { background: #ef5350; }
+.snCell.meHead { background: #2e7d32; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .55); }
+.snCell.foeHead { background: #c62828; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .55); }
+.snCell.food { background: #ffca28; border-radius: 50%; }
+.snCell.dead { opacity: .45; }
+.snakeBottom { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
+.snakePad { display: grid; grid-template-columns: repeat(3, 44px); grid-template-rows: repeat(3, 44px); gap: 4px; }
+.snakePad button { border: 0; border-radius: 12px; background: var(--surface-highest); color: var(--on-surface);
+  font-size: 16px; cursor: pointer; touch-action: manipulation; }
+.snakePad button:active { transform: scale(.94); }
+.snakePad button[data-dir="up"] { grid-area: 1 / 2; }
+.snakePad button[data-dir="left"] { grid-area: 2 / 1; }
+.snakePad button[data-dir="down"] { grid-area: 2 / 2; }
+.snakePad button[data-dir="right"] { grid-area: 2 / 3; }
+.snakeHint { font-size: 12.5px; color: var(--on-surface-variant); max-width: 260px; }
+@media (max-width: 520px) {
+  .snakePad { grid-template-columns: repeat(3, 40px); grid-template-rows: repeat(3, 40px); }
 }
 
 /* Статистика */
@@ -677,6 +710,12 @@ h3 { margin: 10px 0 4px; font-size: 15px; font-weight: 700; }
           d="M12 3.1a2.9 2.9 0 0 1 1.8 5.2c1.2.8 2 2.1 2 3.6 0 1.7-1 3.1-2.4 3.7l1 2.8H9.6l1-2.8A4 4 0 0 1 8.2 11.9c0-1.5.8-2.8 2-3.6A2.9 2.9 0 0 1 12 3.1Z"/>
     <path fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" d="M6.6 20.7h10.8"/>
   </symbol>
+  <symbol id="i-snake" viewBox="0 0 24 24">
+    <g fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M4 17h8a3 3 0 0 0 0-6H9a3 3 0 0 1 0-6h7"/>
+    </g>
+    <circle cx="18.5" cy="5" r="1.3" fill="currentColor"/>
+  </symbol>
   <symbol id="i-domino" viewBox="0 0 24 24">
     <g fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
       <rect x="3.5" y="3.5" width="17" height="17" rx="3"/>
@@ -932,6 +971,13 @@ h3 { margin: 10px 0 4px; font-size: 15px; font-weight: 700; }
           <button class="btn" onclick="createRoom('domino')">С другом</button>
         </div>
       </div>
+      <div class="gcard snake">
+        <div class="ghead"><div class="gicon"><svg class="m3i" aria-hidden="true" focusable="false"><use href="#i-snake"></use></svg></div><div><div class="gtitle">Змейка-дуэль</div><div class="gsub">Две змейки, яблоки и борьба за место</div></div></div>
+        <div class="gactions">
+          <button class="btn tonal" onclick="playBot('snake')">С ботом</button>
+          <button class="btn" onclick="createRoom('snake')">С другом</button>
+        </div>
+      </div>
       <div class="gcard chess">
         <div class="ghead"><div class="gicon"><svg class="m3i" aria-hidden="true" focusable="false"><use href="#i-pawn"></use></svg></div><div><div class="gtitle">Шахматы</div><div class="gsub">Классика, рокировка, превращение пешки</div></div></div>
         <div class="gactions">
@@ -1068,6 +1114,24 @@ h3 { margin: 10px 0 4px; font-size: 15px; font-weight: 700; }
           <div class="domHand" id="domHand"></div>
         </div>
       </div>
+      <div id="snakeArea" class="hidden">
+        <div class="snakeWrap">
+          <div class="snakeTop">
+            <div class="snakeScore"><span class="snakeDot me"></span><span id="snakeMe"></span></div>
+            <div class="snakeScore"><span class="snakeDot foe"></span><span id="snakeFoe"></span></div>
+          </div>
+          <div class="snakeGrid" id="snakeGrid"></div>
+          <div class="snakeBottom">
+            <div class="snakePad" id="snakePad">
+              <button type="button" data-dir="up" aria-label="Вверх">▲</button>
+              <button type="button" data-dir="left" aria-label="Влево">◀</button>
+              <button type="button" data-dir="down" aria-label="Вниз">▼</button>
+              <button type="button" data-dir="right" aria-label="Вправо">▶</button>
+            </div>
+            <div class="snakeHint">Стрелки или WASD на клавиатуре, свайпы по полю и кнопки — на телефоне.</div>
+          </div>
+        </div>
+      </div>
 
       <div class="overlay hidden" id="overlay">
         <div class="ovbox">
@@ -1117,10 +1181,10 @@ function icon(name, cls) {
     '<use href="#i-' + name + '"></use></svg>';
 }
 initTheme();
-const GAMES = { monopoly: 'Монополия', arena: 'Арена башен', mines: 'Сапёр вдвоём', rps: 'Камень, ножницы, бумага', ttt: 'Крестики-нолики', chess: 'Шахматы', checkers: 'Шашки', sea: 'Морской бой', uno: 'Уно', domino: 'Домино' };
+const GAMES = { monopoly: 'Монополия', arena: 'Арена башен', mines: 'Сапёр вдвоём', rps: 'Камень, ножницы, бумага', ttt: 'Крестики-нолики', chess: 'Шахматы', checkers: 'Шашки', sea: 'Морской бой', uno: 'Уно', domino: 'Домино', snake: 'Змейка-дуэль' };
 const trip = (w, l, d) =>
   `<span class="trip"><b class="w">${w}</b><span class="s">/</span><b class="l">${l}</b><span class="s">/</span><b>${d}</b></span>`;
-const SHORT = { monopoly: 'Монополия', arena: 'Арена', mines: 'Сапёр', rps: 'КНБ', ttt: 'Крестики', chess: 'Шахматы', checkers: 'Шашки', sea: 'Морской бой', uno: 'Уно', domino: 'Домино' };
+const SHORT = { monopoly: 'Монополия', arena: 'Арена', mines: 'Сапёр', rps: 'КНБ', ttt: 'Крестики', chess: 'Шахматы', checkers: 'Шашки', sea: 'Морской бой', uno: 'Уно', domino: 'Домино', snake: 'Змейка' };
 const RPS_NAME = { rock: 'Камень', scissors: 'Ножницы', paper: 'Бумага' };
 const GLYPH = { k: '♚', q: '♛', r: '♜', b: '♝', n: '♞', p: '♟' };
 
@@ -1757,10 +1821,11 @@ function renderGame() {
   if (!G) return;
   $('gameTitle').textContent = GAMES[G.game];
   $('rpsArea').classList.toggle('hidden', G.game !== 'rps');
-  $('gridArea').classList.toggle('hidden', G.game === 'rps' || G.game === 'monopoly' || G.game === 'sea' || G.game === 'uno' || G.game === 'domino');
+  $('gridArea').classList.toggle('hidden', G.game === 'rps' || G.game === 'monopoly' || G.game === 'sea' || G.game === 'uno' || G.game === 'domino' || G.game === 'snake');
   $('seaArea').classList.toggle('hidden', G.game !== 'sea');
   $('unoArea').classList.toggle('hidden', G.game !== 'uno');
   $('dominoArea').classList.toggle('hidden', G.game !== 'domino');
+  $('snakeArea').classList.toggle('hidden', G.game !== 'snake');
   $('flagBtn').classList.toggle('hidden', G.game !== 'mines');
   $('arBar').classList.toggle('hidden', G.game !== 'arena');
   $('monoArea').classList.toggle('hidden', G.game !== 'monopoly');
@@ -1772,6 +1837,7 @@ function renderGame() {
   else if (G.game === 'sea') renderSea();
   else if (G.game === 'uno') renderUno();
   else if (G.game === 'domino') renderDomino();
+  else if (G.game === 'snake') renderSnake();
   else if (G.game === 'rps') renderRps();
   else if (G.game === 'ttt') renderTtt();
   else if (G.game === 'chess') renderChess();
@@ -2219,6 +2285,106 @@ function renderDomino() {
   $('mark').textContent = `В руке: ${v.myCount} (${v.myPips}) · У соперника: ${v.enemyCount} · В базаре: ${v.boneyardCount}`;
   renderOverlay();
 }
+
+// ---- Змейка-дуэль ----
+const SNAKE_KEYMAP = {
+  arrowup: 'up', arrowdown: 'down', arrowleft: 'left', arrowright: 'right',
+  w: 'up', s: 'down', a: 'left', d: 'right',
+  'ц': 'up', 'ы': 'down', 'ф': 'left', 'в': 'right'
+};
+let snakeCells = null;          // кэш клеток поля: пересобираем только при смене размера
+
+function snakeDir(dir) {
+  if (!G || G.game !== 'snake' || G.over) return;
+  if (G.view && !G.view.snakes[G.seat].alive) return;
+  move({ kind: 'dir', dir });
+}
+
+function renderSnake() {
+  const v = G.view;
+  const grid = $('snakeGrid');
+  const need = v.w * v.h;
+  if (!snakeCells || snakeCells.length !== need || grid.dataset.size !== v.w + 'x' + v.h) {
+    grid.innerHTML = '';
+    grid.dataset.size = v.w + 'x' + v.h;
+    grid.style.gridTemplateColumns = `repeat(${v.w}, 1fr)`;
+    snakeCells = [];
+    for (let i = 0; i < need; i++) {
+      const cell = document.createElement('div');
+      cell.className = 'snCell';
+      grid.appendChild(cell);
+      snakeCells.push(cell);
+    }
+  }
+
+  const meSeat = G.seat;
+  const foeSeat = 1 - meSeat;
+  for (let i = 0; i < need; i++) snakeCells[i].className = 'snCell';
+
+  for (const f of v.food) {
+    const cell = snakeCells[f.y * v.w + f.x];
+    if (cell) cell.classList.add('food');
+  }
+
+  [meSeat, foeSeat].forEach((seat, idx) => {
+    const snake = v.snakes[seat];
+    const mine = idx === 0;
+    snake.cells.forEach((c, ci) => {
+      const cell = snakeCells[c.y * v.w + c.x];
+      if (!cell) return;
+      cell.classList.add(mine ? 'me' : 'foe');
+      if (ci === 0) cell.classList.add(mine ? 'meHead' : 'foeHead');
+      if (!snake.alive) cell.classList.add('dead');
+    });
+  });
+
+  $('snakeMe').innerHTML = `Вы: длина <b>${v.myLen}</b>, яблок <b>${v.myScore}</b>`;
+  $('snakeFoe').innerHTML = `Соперник: длина <b>${v.enemyLen}</b>, яблок <b>${v.enemyScore}</b>`;
+  $('prompt').textContent = G.over ? ''
+    : v.snakes[meSeat].alive ? 'Ваша змейка ползёт — рулите стрелками'
+    : 'Ваша змейка разбилась';
+  $('mark').textContent = `Шагов: ${v.steps}`;
+  renderOverlay();
+}
+
+// клавиатура: стрелки/WASD, не мешаем прокрутке вне игры
+window.addEventListener('keydown', e => {
+  if (!G || G.game !== 'snake' || G.over) return;
+  const key = String(e.key || '').toLowerCase();
+  const dir = SNAKE_KEYMAP[key];
+  if (!dir) return;
+  e.preventDefault();
+  snakeDir(dir);
+}, { passive: false });
+
+// свайпы по полю
+(function snakeSwipe() {
+  let start = null;
+  const area = () => $('snakeGrid');
+  document.addEventListener('touchstart', e => {
+    if (!G || G.game !== 'snake' || G.over) return;
+    const t = e.target;
+    if (!t || !t.closest || !t.closest('#snakeGrid')) return;
+    const p = e.touches[0];
+    start = { x: p.clientX, y: p.clientY };
+  }, { passive: true });
+  document.addEventListener('touchend', e => {
+    if (!start) return;
+    const p = (e.changedTouches && e.changedTouches[0]) || null;
+    const dx = p ? p.clientX - start.x : 0;
+    const dy = p ? p.clientY - start.y : 0;
+    start = null;
+    if (Math.abs(dx) < 24 && Math.abs(dy) < 24) return;
+    snakeDir(Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 'right' : 'left') : (dy > 0 ? 'down' : 'up'));
+  }, { passive: true });
+})();
+
+// кнопки на экране
+document.addEventListener('click', e => {
+  const btn = e.target && e.target.closest ? e.target.closest('#snakePad button') : null;
+  if (!btn || !G || G.game !== 'snake') return;
+  snakeDir(btn.dataset.dir);
+});
 
 function renderRps() {
   document.querySelectorAll('#rpsArea .choice').forEach(b => { b.disabled = G.over || !G.myTurn; });

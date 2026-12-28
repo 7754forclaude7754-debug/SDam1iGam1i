@@ -26,13 +26,14 @@ const START_TEXT = `Привет! 👋 Добро пожаловать в Мин
 ⚓ Морской бой — скрытые флоты, выстрел за выстрелом
 🃏 Уно — карты, цвета и «+4» для соперника
 🁣 Домино — камни 0–6, базар и «рыба»
+🐍 Змейка-дуэль — кто кого переползёт
 ♞ Шахматы
 ⛂ Шашки
 
 Нажмите «Играть», создайте партию с ботом или комнату для друга.
 
 👨‍💻 Автор: @SDam1iG
-📅 Версия: 1.21
+📅 Версия: 1.22
 💬 Есть идея или нашли ошибку? Напишите автору.`;
 
 if (!DATABASE_URL) {
@@ -1207,6 +1208,223 @@ const DOMINO = {
 };
 // domino:end
 
+// ---- Змейка-дуэль: реальное время, серверный тик, столкновения ----
+// snake:start
+const SNAKE_W = 21, SNAKE_H = 21;          // поле 21×21
+const SNAKE_START = 3;                     // стартовая длина
+const SNAKE_FOOD = 3;                      // яблок на поле
+const SNAKE_SPEED = 130;                   // мс на шаг
+const SNAKE_DIRS = { up: { x: 0, y: -1 }, down: { x: 0, y: 1 }, left: { x: -1, y: 0 }, right: { x: 1, y: 0 } };
+const SNAKE_OPPOSITE = { up: 'down', down: 'up', left: 'right', right: 'left' };
+
+const snakeKey = c => c.y * SNAKE_W + c.x;
+const snakeFree = (cells, food) => {
+  const used = new Set(cells.map(snakeKey));
+  for (const f of food) used.add(snakeKey(f));
+  const free = [];
+  for (let i = 0; i < SNAKE_W * SNAKE_H; i++) {
+    if (used.has(i)) continue;
+    free.push({ x: i % SNAKE_W, y: Math.floor(i / SNAKE_W) });
+  }
+  return free;
+};
+
+// одно яблоко в случайную свободную клетку
+function snakeAddFood(cells, food, rnd = Math.random) {
+  const free = snakeFree(cells, food);
+  if (!free.length) return null;
+  return free[Math.floor(rnd() * free.length)];
+}
+
+function snakeStartCells(seat) {
+  const y = Math.floor(SNAKE_H / 2);
+  const cells = [];
+  for (let k = 0; k < SNAKE_START; k++) {
+    cells.push(seat === 0 ? { x: 2 - k, y } : { x: SNAKE_W - 3 + k, y });
+  }
+  return cells;                            // [голова, ..., хвост]
+}
+
+const SNAKE = {
+  speed: SNAKE_SPEED,
+
+  init: () => {
+    const snakes = [0, 1].map(seat => ({
+      cells: snakeStartCells(seat),
+      dir: seat === 0 ? 'right' : 'left',
+      pending: null,
+      alive: true,
+      score: 0
+    }));
+    const cells = snakes.flatMap(sn => sn.cells);
+    const food = [];
+    for (let i = 0; i < SNAKE_FOOD; i++) {
+      const at = snakeAddFood(cells.concat(food), food);
+      if (at) food.push(at);
+    }
+    return { w: SNAKE_W, h: SNAKE_H, snakes, food, over: false, winner: null, steps: 0, deaths: [] };
+  },
+
+  current: s => (s.over ? [] : s.snakes.map((sn, i) => (sn.alive ? i : -1)).filter(i => i >= 0)),
+
+  legal(s, seat) {
+    if (s.over) return [];
+    const sn = s.snakes[seat];
+    if (!sn || !sn.alive) return [];
+    return Object.keys(SNAKE_DIRS)
+      .filter(dir => dir !== SNAKE_OPPOSITE[sn.dir])
+      .map(dir => ({ kind: 'dir', dir }));
+  },
+
+  // смена направления: применяется на ближайшем тике, разворот запрещён
+  apply(s, seat, mv) {
+    if (!mv || s.over || mv.kind !== 'dir') return null;
+    const sn = s.snakes[seat];
+    if (!sn || !sn.alive) return null;
+    if (!SNAKE_DIRS[mv.dir]) return null;
+    const base = sn.pending || sn.dir;
+    if (mv.dir === SNAKE_OPPOSITE[base]) return null;          // разворот запрещён
+    if (mv.dir === base) return { ...s };                       // то же направление — просто ничего не меняем
+    const snakes = s.snakes.slice();
+    snakes[seat] = { ...sn, pending: mv.dir };
+    return { ...s, snakes };
+  },
+
+  // шаг мира: сначала боты выбирают поворот, потом двигаем обе змейки разом
+  tick(s, botSeats = []) {
+    if (s.over) return s;
+    let st = { ...s, snakes: s.snakes.map(sn => ({ ...sn, cells: sn.cells.map(c => ({ ...c })) })) };
+
+    for (const seat of botSeats) {
+      if (!st.snakes[seat] || !st.snakes[seat].alive) continue;
+      const mv = SNAKE.bot(st, seat);
+      if (!mv) continue;
+      const ns = SNAKE.apply(st, seat, mv);
+      if (ns) st = ns;
+    }
+
+    // фиксируем повороты и считаем головы
+    const snakes = st.snakes.map(sn => {
+      const dir = sn.pending && sn.pending !== SNAKE_OPPOSITE[sn.dir] ? sn.pending : sn.dir;
+      const d = SNAKE_DIRS[dir];
+      return { ...sn, dir, pending: null, next: { x: sn.cells[0].x + d.x, y: sn.cells[0].y + d.y } };
+    });
+
+    const eats = snakes.map(sn => sn.alive && st.food.some(f => f.x === sn.next.x && f.y === sn.next.y));
+    // тела после шага: хвост уходит, если змейка не растёт
+    const bodies = snakes.map((sn, i) => {
+      if (!sn.alive) return [];
+      const keep = eats[i] ? sn.cells.length : sn.cells.length - 1;
+      return sn.cells.slice(0, Math.max(keep, 1));
+    });
+
+    const dead = [false, false];
+    for (let i = 0; i < 2; i++) {
+      if (!snakes[i].alive) continue;
+      const h = snakes[i].next;
+      if (h.x < 0 || h.y < 0 || h.x >= st.w || h.y >= st.h) { dead[i] = true; continue; }
+      for (let j = 0; j < 2; j++) {
+        if (bodies[j].some(c => c.x === h.x && c.y === h.y)) { dead[i] = true; break; }
+      }
+    }
+    const bothAlive = snakes[0].alive && snakes[1].alive;
+    if (bothAlive && snakes[0].next.x === snakes[1].next.x && snakes[0].next.y === snakes[1].next.y) {
+      dead[0] = true; dead[1] = true;
+    }
+
+    let food = st.food.slice();
+    const out = snakes.map((sn, i) => {
+      if (!sn.alive) return { ...sn, next: undefined };
+      if (dead[i]) return { ...sn, alive: false, next: undefined };
+      const grown = eats[i];
+      const cells = [sn.next].concat(grown ? sn.cells : sn.cells.slice(0, -1));
+      if (grown) food = food.filter(f => !(f.x === sn.next.x && f.y === sn.next.y));
+      return { ...sn, cells, score: sn.score + (grown ? 1 : 0), next: undefined };
+    });
+
+    // подкладываем яблоки до нормы
+    while (food.length < SNAKE_FOOD) {
+      const at = snakeAddFood(out.filter(x => x.alive).flatMap(x => x.cells), food);
+      if (!at) break;
+      food.push(at);
+    }
+
+    const aliveNow = out.filter(sn => sn.alive).map((_, i) => i);
+    const anyDead = dead[0] || dead[1];
+    let winner = st.winner;
+    let over = st.over;
+    if (anyDead) {
+      const still = [];
+      for (let i = 0; i < 2; i++) if (snakes[i].alive && !dead[i]) still.push(i);
+      winner = still.length === 1 ? still[0] : 'draw';
+      over = true;
+    }
+
+    return {
+      ...st, snakes: out, food, over, winner,
+      steps: st.steps + 1,
+      deaths: anyDead ? dead.map((d, i) => (d ? i : null)).filter(i => i !== null) : []
+    };
+  },
+
+  result: s => (s.over ? { winner: s.winner } : null),
+
+  bot(s, seat) {
+    const me = s.snakes[seat];
+    if (!me || !me.alive || s.over) return undefined;
+    const dirs = Object.keys(SNAKE_DIRS).filter(d => d !== SNAKE_OPPOSITE[me.dir]);
+    const blocked = new Set();
+    s.snakes.forEach(sn => {
+      if (!sn.alive) return;
+      // хвост сдвинется, если змейка не растёт — считаем его свободным
+      const tail = sn.cells[sn.cells.length - 1];
+      const growing = s.food.some(f => f.x === sn.cells[0].x && f.y === sn.cells[0].y);
+      sn.cells.forEach((c, i) => {
+        if (!growing && i === sn.cells.length - 1) return;
+        blocked.add(snakeKey(c));
+      });
+      if (tail && !growing) blocked.delete(snakeKey(tail));
+    });
+    const target = s.food.slice().sort((a, b) => {
+      const da = Math.abs(a.x - me.cells[0].x) + Math.abs(a.y - me.cells[0].y);
+      const db = Math.abs(b.x - me.cells[0].x) + Math.abs(b.y - me.cells[0].y);
+      return da - db;
+    })[0];
+    let best = null, bestScore = -Infinity;
+    for (const dir of dirs) {
+      const d = SNAKE_DIRS[dir];
+      const h = { x: me.cells[0].x + d.x, y: me.cells[0].y + d.y };
+      if (h.x < 0 || h.y < 0 || h.x >= s.w || h.y >= s.h) continue;
+      if (blocked.has(snakeKey(h))) continue;
+      let score = 0;
+      if (target) score -= Math.abs(target.x - h.x) + Math.abs(target.y - h.y);
+      if (dir === me.dir) score += 0.4;
+      if (score > bestScore) { bestScore = score; best = dir; }
+    }
+    if (!best) return { kind: 'dir', dir: me.dir };
+    if (best === me.dir) return { kind: 'dir', dir: best === 'up' ? 'up' : best };   // повтор своего направления применится как «без изменений»
+    return { kind: 'dir', dir: best };
+  },
+
+  view(s, over, seat = 0) {
+    return {
+      w: s.w, h: s.h,
+      snakes: s.snakes.map(sn => ({ cells: sn.cells, dir: sn.dir, alive: sn.alive, score: sn.score })),
+      food: s.food,
+      you: seat,
+      steps: s.steps,
+      over: s.over,
+      winner: s.winner,
+      myLen: s.snakes[seat].cells.length,
+      enemyLen: s.snakes[1 - seat].cells.length,
+      myScore: s.snakes[seat].score,
+      enemyScore: s.snakes[1 - seat].score,
+      deaths: s.deaths
+    };
+  }
+};
+// snake:end
+
 // ---- Арена башен: карточная битва на поле 9x16 ----
 // У каждого игрока три башни: главная (king) и две боковые (princess).
 // Игрок ставит карту на свою половину поля, бойцы идут к башням соперника и атакуют.
@@ -1726,7 +1944,7 @@ const MON = {
   }
 };
 
-const ENGINES = { rps: RPS, ttt: TTT, chess: CH, checkers: CK, mines: MINES, arena: ARENA, monopoly: MON, sea: SEA, uno: UNO, domino: DOMINO };
+const ENGINES = { rps: RPS, ttt: TTT, chess: CH, checkers: CK, mines: MINES, arena: ARENA, monopoly: MON, sea: SEA, uno: UNO, domino: DOMINO, snake: SNAKE };
 // Сколько игроков помещается в комнату (у монополии — до четырёх)
 const MAX_SEATS = { monopoly: 4 };
 // фигурки для монополии: по ним видно, кто где стоит на поле
@@ -1865,10 +2083,41 @@ function sendState(room) {
   }
 }
 
+// ---- Игры в реальном времени: серверный тик ----
+function stopTicker(room) {
+  if (room.timer) { clearInterval(room.timer); room.timer = null; }
+}
+
+function startTicker(room) {
+  stopTicker(room);
+  const eng = ENGINES[room.game];
+  if (!eng || !eng.tick) return;
+  room.timer = setInterval(() => {
+    if (rooms.get(room.code) !== room || room.over) { stopTicker(room); return; }
+    const bots = room.players.filter(p => p.bot).map(p => p.seat);
+    try {
+      room.state = eng.tick(room.state, bots);
+    } catch (e) {
+      console.error('tick', e);
+      stopTicker(room);
+      room.over = true;
+      return sendState(room);
+    }
+    const res = eng.result(room.state);
+    if (res) {
+      room.over = true;
+      stopTicker(room);
+      recordOutcome(room, res).catch(e => console.error('recordOutcome', e));
+    }
+    sendState(room);
+  }, eng.speed || 120);
+}
+
 async function afterChange(room) {
   const res = ENGINES[room.game].result(room.state);
   if (res) {
     room.over = true;
+    stopTicker(room);
     await recordOutcome(room, res).catch(e => console.error('recordOutcome', e));
   }
   sendState(room);
@@ -1913,6 +2162,7 @@ function startGame(room) {
   sendRoomInfo(room);
   sendState(room);
   scheduleBot(room);
+  startTicker(room);
 }
 
 function leaveRoom(ws) {
@@ -1936,6 +2186,7 @@ function leaveRoom(ws) {
     afterChange(room).catch(e => console.error('afterChange', e));
     return;
   }
+  stopTicker(room);
   rooms.delete(room.code);
   for (const p of room.players) if (!p.bot && p.ws !== ws) send(p.ws, { type: 'opponent_left' });
 }

@@ -445,6 +445,42 @@ h3 { margin: 10px 0 4px; font-size: 15px; font-weight: 700; }
 
 /* Статистика */
 .stats { margin-top: 18px; padding: 18px; border-radius: 28px; background: var(--surface-high); }
+/* Витрина достижений */
+.ach { margin-top: 18px; padding: 18px; border-radius: 28px; background: var(--surface-high); }
+.achStreak { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 14px; }
+.achStat {
+  flex: 1 1 88px; min-width: 88px; padding: 10px 12px; border-radius: 18px;
+  background: var(--surface-highest); text-align: center;
+}
+.achStat b { display: block; font-size: 20px; font-variant-numeric: tabular-nums; line-height: 1.2; }
+.achStat span { font-size: 11.5px; color: var(--on-surface-variant); }
+.achStat.fire b { color: var(--tertiary); }
+.achGrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
+.achCard {
+  position: relative; padding: 12px 12px 10px; border-radius: 18px; background: var(--surface);
+  display: flex; flex-direction: column; gap: 4px; min-height: 96px;
+  opacity: .62; filter: saturate(.55); transition: transform .25s var(--spring), opacity .3s var(--emph), filter .3s var(--emph);
+}
+.achCard.on { opacity: 1; filter: none; background: var(--secondary-container); }
+.achCard .achIcon { font-size: 22px; line-height: 1; }
+.achCard .achTitle { font-size: 13.5px; font-weight: 700; }
+.achCard .achDesc { font-size: 11.5px; color: var(--on-surface-variant); line-height: 1.35; }
+.achCard .achMark { position: absolute; top: 10px; right: 10px; font-size: 13px; }
+.achBar { margin-top: auto; height: 5px; border-radius: 999px; background: var(--surface-highest); overflow: hidden; }
+.achBar span { display: block; height: 100%; border-radius: 999px; background: var(--tertiary); transition: width .5s var(--emph); }
+.achCard.on .achBar span { background: var(--primary); }
+.achCount { font-size: 11px; color: var(--on-surface-variant); font-variant-numeric: tabular-nums; }
+
+/* Всплывающая плашка о новой награде */
+.toast {
+  position: fixed; left: 50%; bottom: 22px; transform: translate(-50%, 140%);
+  max-width: min(88vw, 380px); padding: 12px 18px; border-radius: 20px;
+  background: var(--secondary-container); color: var(--on-surface); font-size: 14px; font-weight: 600;
+  box-shadow: var(--shadow); z-index: 40; display: flex; align-items: center; gap: 10px;
+  transition: transform .38s var(--spring), opacity .3s var(--emph); opacity: 0; pointer-events: none;
+}
+.toast.show { transform: translate(-50%, 0); opacity: 1; }
+.toast .toastIcon { font-size: 20px; }
 .empty { color: var(--on-surface-variant); font-size: 14px; padding: 6px 0; }
 .prow { border-top: 1px solid var(--surface-highest); }
 .prow:first-of-type { border-top: none; }
@@ -1067,6 +1103,12 @@ h3 { margin: 10px 0 4px; font-size: 15px; font-weight: 700; }
       <button class="btn" onclick="joinRoom()">Войти по коду</button>
     </div>
 
+    <section class="ach" id="ach">
+      <h2>Достижения</h2>
+      <div class="achStreak" id="achStreak"></div>
+      <div class="achGrid" id="achGrid"><div class="empty">Загрузка...</div></div>
+    </section>
+
     <section class="stats" id="stats">
       <h2>Статистика</h2>
       <div class="empty">Загрузка...</div>
@@ -1205,6 +1247,8 @@ h3 { margin: 10px 0 4px; font-size: 15px; font-weight: 700; }
           </div>
         </div>
       </div>
+
+      <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
       <div class="overlay hidden" id="overlay">
         <div class="ovbox">
@@ -1991,6 +2035,65 @@ function escapeHtml(s) {
   return String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 }
 
+// ---- Витрина достижений ----
+let achSeen = null;          // id уже показанных наград: старым не хвастаемся
+let achToastTimer = null;
+let authed = false;
+
+function daysWord(n) {
+  const a = Math.abs(n) % 100, b = a % 10;
+  if (a > 10 && a < 20) return 'дней';
+  if (b === 1) return 'день';
+  if (b >= 2 && b <= 4) return 'дня';
+  return 'дней';
+}
+
+function toastShow(text, ico) {
+  const el = $('toast');
+  if (!el) return;
+  el.innerHTML = (ico ? '<span class="toastIcon">' + ico + '</span>' : '') +
+    '<span>' + escapeHtml(text) + '</span>';
+  el.classList.remove('show');
+  void el.offsetWidth;                 // перезапуск анимации
+  el.classList.add('show');
+  clearTimeout(achToastTimer);
+  achToastTimer = setTimeout(() => el.classList.remove('show'), 4200);
+}
+
+function renderAchievements(data) {
+  if (!data) return;
+  const stats = data.stats || {};
+  const list = data.list || [];
+  const streak = Number(stats.streak) || 0;
+  const days = Number(stats.days) || 0;
+  $('achStreak').innerHTML =
+    '<div class="achStat fire"><b>🔥 ' + streak + '</b><span>' + daysWord(streak) + ' подряд</span></div>' +
+    '<div class="achStat"><b>' + (Number(stats.bestStreak) || 0) + '</b><span>лучшая серия</span></div>' +
+    '<div class="achStat"><b>' + days + '</b><span>всего ' + daysWord(days) + '</span></div>' +
+    '<div class="achStat"><b>' + (Number(stats.wins) || 0) + '</b><span>побед</span></div>';
+
+  $('achGrid').innerHTML = list.map(a =>
+    '<div class="achCard' + (a.unlocked ? ' on' : '') + '" title="' + escapeHtml(a.desc || '') + '">' +
+    (a.unlocked ? '<span class="achMark">✓</span>' : '') +
+    '<span class="achIcon">' + (a.icon || '') + '</span>' +
+    '<span class="achTitle">' + escapeHtml(a.title || '') + '</span>' +
+    '<span class="achDesc">' + escapeHtml(a.desc || '') + '</span>' +
+    '<span class="achCount">' + a.value + ' из ' + a.goal + '</span>' +
+    '<span class="achBar"><span style="width:' + Math.round((a.progress || 0) * 100) + '%"></span></span>' +
+    '</div>').join('');
+
+  // о новых наградах сообщаем плашкой и звуком, уже полученные — молча
+  const unlockedIds = list.filter(a => a.unlocked).map(a => a.id);
+  if (achSeen) {
+    const fresh = list.filter(a => a.unlocked && !achSeen.includes(a.id));
+    fresh.slice(0, 3).forEach((a, i) => setTimeout(() => {
+      toastShow('Новая награда: ' + a.title, a.icon);
+      sfx('win');
+    }, i * 900));
+  }
+  achSeen = unlockedIds;
+}
+
 // ---- Команды из меню ----
 function createRoom(game) { send({ type: 'create_room', game, level: botLevel }); }
 function playBot(game) {
@@ -2015,6 +2118,8 @@ function toMenu() {
 
 function showMenu() {
   seaDraft = { ships: [], dir: 'h' };
+  // серия заходов могла смениться за ночь — обновляем витрину
+  if (authed) send({ type: 'achievements' });
   $('menu').classList.remove('hidden');
   initCardReveal(true);   // карточки снова проявляются по мере прокрутки
   $('game').classList.add('hidden');
@@ -2964,12 +3069,16 @@ function handle(m) {
   if (m.type === 'error') { sfx('error'); return setStatus(m.message); }
 
   if (m.type === 'authed') {
+    authed = true;
     $('greet').textContent = 'Привет, ' + m.user.name;
     setStatus('Выберите игру');
     showMenu();
     loadStats();
+    renderAchievements(m.achievements);
     return;
   }
+
+  if (m.type === 'achievements') return renderAchievements(m);
 
   if (m.type === 'room') {
     G = null; sel = null; ckSel = []; flags = new Set(); flagMode = false; arSel = null;

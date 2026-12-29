@@ -146,6 +146,46 @@ h3 { margin: 10px 0 4px; font-size: 15px; font-weight: 700; }
 .levelBtn:active { transform: scale(.95); }
 .levelBtn.on { background: var(--secondary-container); color: var(--on-surface); box-shadow: inset 0 0 0 2px var(--tertiary); }
 
+/* ---- Вкладки: главная с играми, достижения, рейтинг ---- */
+:root { --tabbar-h: 68px; }
+.tabbar {
+  position: fixed; left: 0; right: 0; bottom: 0; z-index: 45;
+  padding: 6px 8px calc(6px + env(safe-area-inset-bottom, 0px));
+  background: var(--surface-high); border-top: 1px solid var(--surface-highest);
+  box-shadow: 0 -6px 18px rgba(70, 56, 104, .06);
+}
+.tabbarInner {
+  max-width: 520px; margin: 0 auto;
+  display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; align-items: center; gap: 4px;
+}
+.tab {
+  position: relative; display: flex; flex-direction: column; align-items: center; gap: 2px;
+  padding: 7px 4px 5px; border: 0; border-radius: 20px; background: transparent;
+  font: inherit; font-size: 11.5px; font-weight: 600; letter-spacing: .1px;
+  color: var(--on-surface-variant); cursor: pointer;
+  transition: color .25s var(--emph), transform .25s var(--spring);
+}
+.tab:active { transform: scale(.95); }
+.tab .m3i { width: 24px; height: 24px; position: relative; z-index: 1; }
+.tabLabel { position: relative; z-index: 1; }
+.tabPill {
+  position: absolute; top: 3px; left: 50%; width: 62px; height: 32px; margin-left: -31px;
+  border-radius: 999px; background: var(--primary-container);
+  opacity: 0; transform: scale(.7);
+  transition: opacity .22s var(--emph), transform .3s var(--spring);
+}
+.tab.on { color: var(--on-primary-container); }
+.tab.on .m3i { color: var(--primary); }
+.tab.on .tabPill { opacity: 1; transform: none; }
+/* точка «есть новая награда» */
+.tabDot {
+  position: absolute; top: 5px; right: calc(50% - 21px); width: 8px; height: 8px; border-radius: 50%;
+  background: var(--error); box-shadow: 0 0 0 2px var(--surface); z-index: 2;
+}
+/* контент не уезжает под панель вкладок */
+body { padding-bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom, 0px)); }
+.tabPanel > .ach, .tabPanel > .stats { margin-top: 0; }
+
 /* Статус */
 #status {
   margin: 14px 0; padding: 12px 18px; border-radius: 999px; background: var(--secondary-container);
@@ -473,7 +513,7 @@ h3 { margin: 10px 0 4px; font-size: 15px; font-weight: 700; }
 
 /* Всплывающая плашка о новой награде */
 .toast {
-  position: fixed; left: 50%; bottom: 22px; transform: translate(-50%, 140%);
+  position: fixed; left: 50%; bottom: calc(var(--tabbar-h) + 16px + env(safe-area-inset-bottom, 0px)); transform: translate(-50%, 140%);
   max-width: min(88vw, 380px); padding: 12px 18px; border-radius: 20px;
   background: var(--secondary-container); color: var(--on-surface); font-size: 14px; font-weight: 600;
   box-shadow: var(--shadow); z-index: 40; display: flex; align-items: center; gap: 10px;
@@ -1012,6 +1052,8 @@ h3 { margin: 10px 0 4px; font-size: 15px; font-weight: 700; }
 
   <!-- Меню -->
   <section id="menu">
+    <!-- Вкладка 1: главная с играми -->
+    <div class="tabPanel" id="tab-games" role="tabpanel" aria-labelledby="tabbtn-games">
     <div class="levelRow" id="levelRow" role="group" aria-label="Сложность ботов">
       <span class="levelLabel">Бот:</span>
       <button class="levelBtn" data-level="easy" onclick="setBotLevel('easy')" aria-pressed="false">Легко</button>
@@ -1102,17 +1144,24 @@ h3 { margin: 10px 0 4px; font-size: 15px; font-weight: 700; }
       <input id="code" placeholder="Код комнаты" autocomplete="off" aria-label="Код комнаты">
       <button class="btn" onclick="joinRoom()">Войти по коду</button>
     </div>
+    </div>
 
+    <!-- Вкладка 2: достижения -->
+    <div class="tabPanel hidden" id="tab-ach" role="tabpanel" aria-labelledby="tabbtn-ach">
     <section class="ach" id="ach">
       <h2>Достижения</h2>
       <div class="achStreak" id="achStreak"></div>
       <div class="achGrid" id="achGrid"><div class="empty">Загрузка...</div></div>
     </section>
+    </div>
 
+    <!-- Вкладка 3: рейтинг игроков -->
+    <div class="tabPanel hidden" id="tab-stats" role="tabpanel" aria-labelledby="tabbtn-stats">
     <section class="stats" id="stats">
-      <h2>Статистика</h2>
-      <div class="empty">Загрузка...</div>
+      <h2>Рейтинг игроков</h2>
+      <div id="statsBox"><div class="empty">Загрузка...</div></div>
     </section>
+    </div>
   </section>
 
   <!-- Игра -->
@@ -1266,6 +1315,28 @@ h3 { margin: 10px 0 4px; font-size: 15px; font-weight: 700; }
   </section>
 
 </div>
+
+<!-- Вкладки: главная с играми — первая -->
+<nav class="tabbar" id="tabbar" role="tablist" aria-label="Разделы">
+  <div class="tabbarInner">
+    <button class="tab on" id="tabbtn-games" role="tab" aria-selected="true" aria-controls="tab-games" onclick="setTab('games')">
+      <span class="tabPill" aria-hidden="true"></span>
+      <svg class="m3i" aria-hidden="true" focusable="false"><use href="#i-dice"></use></svg>
+      <span class="tabLabel">Игры</span>
+    </button>
+    <button class="tab" id="tabbtn-ach" role="tab" aria-selected="false" aria-controls="tab-ach" onclick="setTab('ach')">
+      <span class="tabPill" aria-hidden="true"></span>
+      <svg class="m3i" aria-hidden="true" focusable="false"><use href="#i-trophy"></use></svg>
+      <span class="tabLabel">Достижения</span>
+      <span class="tabDot hidden" id="achDot" aria-hidden="true"></span>
+    </button>
+    <button class="tab" id="tabbtn-stats" role="tab" aria-selected="false" aria-controls="tab-stats" onclick="setTab('stats')">
+      <span class="tabPill" aria-hidden="true"></span>
+      <svg class="m3i" aria-hidden="true" focusable="false"><use href="#i-crown"></use></svg>
+      <span class="tabLabel">Рейтинг</span>
+    </button>
+  </div>
+</nav>
 
 <noscript><p class="empty">Для игры нужен JavaScript: без него поле и ходы не работают.</p></noscript>
 
@@ -2086,6 +2157,7 @@ function renderAchievements(data) {
   const unlockedIds = list.filter(a => a.unlocked).map(a => a.id);
   if (achSeen) {
     const fresh = list.filter(a => a.unlocked && !achSeen.includes(a.id));
+    if (fresh.length && tab !== 'ach') $('achDot').classList.remove('hidden');
     fresh.slice(0, 3).forEach((a, i) => setTimeout(() => {
       toastShow('Новая награда: ' + a.title, a.icon);
       sfx('win');
@@ -2116,11 +2188,43 @@ function toMenu() {
   loadStats();
 }
 
+// ---- Вкладки меню: главная с играми, достижения, рейтинг ----
+const TABS = ['games', 'ach', 'stats'];
+let tab = 'games';   // всегда открываемся на играх
+
+function applyTab() {
+  for (const t of TABS) {
+    const btn = $('tabbtn-' + t), panel = $('tab-' + t);
+    const on = t === tab;
+    if (btn) {
+      btn.classList.toggle('on', on);
+      btn.setAttribute('aria-selected', on ? 'true' : 'false');
+    }
+    if (panel) panel.classList.toggle('hidden', !on);
+  }
+}
+
+function setTab(name) {
+  if (!TABS.includes(name)) name = 'games';
+  const moved = tab !== name;
+  tab = name;
+  applyTab();
+  const top = document.scrollingElement || document.documentElement;
+  if (top) top.scrollTop = 0;   // новая вкладка — с начала, повторный тап — тоже наверх
+  if (name === 'ach') {
+    $('achDot').classList.add('hidden');   // награды уже видели
+    if (authed) send({ type: 'achievements' });   // серия могла смениться
+  }
+  if (name === 'stats' && moved) loadStats();     // свежие цифры
+}
+
 function showMenu() {
   seaDraft = { ships: [], dir: 'h' };
   // серия заходов могла смениться за ночь — обновляем витрину
   if (authed) send({ type: 'achievements' });
   $('menu').classList.remove('hidden');
+  $('tabbar').classList.remove('hidden');
+  applyTab();
   initCardReveal(true);   // карточки снова проявляются по мере прокрутки
   $('game').classList.add('hidden');
   $('monoArea').classList.add('hidden');
@@ -2129,6 +2233,7 @@ function showMenu() {
 }
 function showGame() {
   $('menu').classList.add('hidden');
+  $('tabbar').classList.add('hidden');   // в партии вкладки не мешают
   $('game').classList.remove('hidden');
 }
 
@@ -3010,9 +3115,9 @@ window.addEventListener('pointerup', e => {
 // ---- Статистика ----
 async function loadStats() {
   const rows = await (await fetch('/api/stats')).json();
-  const box = $('stats');
+  const box = $('statsBox');
   if (!rows.length) {
-    box.innerHTML = '<h2>Статистика</h2><div class="empty">Пока нет партий. Сыграйте первую!</div>';
+    box.innerHTML = '<div class="empty">Пока нет партий. Сыграйте первую!</div>';
     return;
   }
   // группируем по игрокам: общие итоги и разбивка по играм
@@ -3024,7 +3129,7 @@ async function loadStats() {
     p.wins += r.wins; p.losses += r.losses; p.draws += r.draws;
   }
   const list = [...players.values()].sort((a, b) => b.wins - a.wins || a.losses - b.losses);
-  box.innerHTML = '<h2>Статистика</h2><div class="sleg">цифры: победы / поражения / ничьи</div>' + list.map((p, i) => {
+  box.innerHTML = '<div class="sleg">цифры: победы / поражения / ничьи</div>' + list.map((p, i) => {
     const total = p.wins + p.losses + p.draws;
     const detail = p.games
       .sort((a, b) => (b.wins + b.losses + b.draws) - (a.wins + a.losses + a.draws))

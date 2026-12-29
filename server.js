@@ -37,7 +37,7 @@ const START_TEXT = `Привет! 👋 Добро пожаловать в Мин
 ставьте рекорды — неделя и месяц подряд тоже считаются.
 
 👨‍💻 Автор: @SDam1iG
-📅 Версия: 1.25
+📅 Версия: 1.26
 💬 Есть идея или нашли ошибку? Напишите автору.`;
 
 if (!DATABASE_URL) {
@@ -186,6 +186,80 @@ async function tgApi(method, body) {
 }
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+// ---- Вебхук Telegram ----
+// Render иногда не пускает запрос наружу с первого раза (ETIMEDOUT на старте),
+// поэтому ставим вебхук с повторами, а дальше изредка сверяем, что он на месте.
+const WEBHOOK_URL = APP_URL + WEBHOOK_PATH;
+const WEBHOOK_RETRY_MS = [1000, 3000, 10000];
+const WEBHOOK_CHECK_MS = 5 * 60 * 1000;
+
+// У fetch причина сбоя живёт глубже: TypeError('fetch failed') → cause.code = 'ETIMEDOUT'
+function webhookReason(err, body) {
+  if (err) {
+    const cause = err.cause && (err.cause.code || err.cause.message);
+    return err.code || cause || err.message || String(err);
+  }
+  if (body && body.ok === false) return body.description || 'отказ без описания';
+  return 'нет ответа';
+}
+
+async function registerWebhook() {
+  if (!BOT_TOKEN) return false;
+  for (let attempt = 0; ; attempt++) {
+    let body = null;
+    let err = null;
+    try {
+      body = await tgApi('setWebhook', { url: WEBHOOK_URL, allowed_updates: ['message'] });
+    } catch (e) {
+      err = e;
+    }
+    if (!err && body && body.ok === true) {
+      console.log('Вебхук Telegram: ' + WEBHOOK_URL);
+      return true;
+    }
+    // Telegram ответил, но не принял: обычно дело в токене, повторять бессмысленно
+    if (!err && body && body.ok === false) {
+      console.error('Вебхук Telegram: Telegram не принял адрес — ' + webhookReason(err, body));
+      return false;
+    }
+    const wait = WEBHOOK_RETRY_MS[attempt];
+    if (wait === undefined) {
+      console.error('Вебхук Telegram: не зарегистрирован после ' + (attempt + 1) + ' попыток (' +
+        webhookReason(err, body) + '), проверю позже сама');
+      return false;
+    }
+    console.error('Вебхук Telegram: попытка ' + (attempt + 1) + ' не удалась (' +
+      webhookReason(err, body) + '), повтор через ' + (wait / 1000) + 'с');
+    await sleep(wait);
+  }
+}
+
+async function checkWebhook() {
+  if (!BOT_TOKEN) return false;
+  let body = null;
+  try {
+    body = await tgApi('getWebhookInfo', {});
+  } catch (e) {
+    console.error('Вебхук Telegram: самопроверка не удалась (' + webhookReason(e) + ')');
+    return false;
+  }
+  const info = body && body.ok === true ? (body.result || {}) : null;
+  if (!info) {
+    console.error('Вебхук Telegram: самопроверка — Telegram не ответил');
+    return false;
+  }
+  if (info.url !== WEBHOOK_URL) {
+    console.error('Вебхук Telegram: адрес не тот (' + (info.url || 'пусто') + '), ставлю заново');
+    return registerWebhook();
+  }
+  if (info.last_error_message) {
+    console.error('Вебхук Telegram: Telegram сообщает о сбое доставки — ' + info.last_error_message);
+    return false;
+  }
+  // всё в порядке — молчим, чтобы не забивать лог каждые 10 минут
+  return true;
+}
 
 async function handleUpdate(update) {
   const msg = update.message;
@@ -3070,9 +3144,9 @@ initDb()
     server.listen(PORT, () => {
       console.log(`Server on port ${PORT}`);
       if (BOT_TOKEN) {
-        tgApi('setWebhook', { url: APP_URL + WEBHOOK_PATH, allowed_updates: ['message'] })
-          .then(r => console.log('setWebhook:', JSON.stringify(r)))
-          .catch(e => console.error('setWebhook error', e));
+        registerWebhook().catch(e => console.error('Вебхук Telegram:', e));
+        const watch = setInterval(() => checkWebhook().catch(e => console.error('Вебхук Telegram:', e)), WEBHOOK_CHECK_MS);
+        if (watch.unref) watch.unref();
       }
     });
   })

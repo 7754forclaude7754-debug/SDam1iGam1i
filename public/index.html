@@ -142,6 +142,7 @@ h3 { margin: 10px 0 4px; font-size: 15px; font-weight: 700; }
 .levelSeg {
   position: relative; display: inline-flex; gap: 2px; padding: 3px;
   border-radius: 999px; background: var(--surface-high);
+  touch-action: pan-y;   /* горизонталь наша: палец тянет бегунок, вертикаль — странице */
 }
 .levelThumb {
   position: absolute; top: 3px; left: 0; height: calc(100% - 6px); border-radius: 999px;
@@ -157,6 +158,10 @@ h3 { margin: 10px 0 4px; font-size: 15px; font-weight: 700; }
 }
 .levelBtn:active { transform: scale(.95); }
 .levelBtn.on { color: var(--on-tertiary-container); font-weight: 700; }
+/* уровень, к которому сейчас ведёт палец */
+.levelBtn.near { color: var(--on-tertiary-container); transform: scale(1.06); }
+/* во время перетаскивания бегунок не догоняет сам себя */
+body.dragging .levelThumb { transition: none; }
 
 /* ---- Вкладки: главная с играми, достижения, рейтинг ---- */
 :root { --tabbar-h: 68px; }
@@ -1515,15 +1520,19 @@ const LEVEL_RU = { easy: 'легко', normal: 'обычно', hard: 'сложн
 let botLevel = 'normal';
 try { const savedLevel = localStorage.getItem(LEVEL_KEY); if (LEVELS.includes(savedLevel)) botLevel = savedLevel; } catch (e) {}
 
+// общие помощники: включить/выключить переход на один вызов
+// (без перезапуска анимации на каждом кадре жеста)
+const noAnim = el => { if (el) el.style.transition = 'none'; };
+const withAnim = el => { if (el && el.style.transition === 'none') { void el.offsetWidth; el.style.transition = ''; } };
+
 // бегунок сложности перекатывается к выбранной кнопке
 function placeLevelThumb(animate) {
   const thumb = $('levelThumb');
   const on = document.querySelector('.levelBtn.on');
   if (!thumb || !on || !on.offsetWidth) return;
-  if (animate === false) thumb.style.transition = 'none';
+  if (animate === false) noAnim(thumb); else withAnim(thumb);
   thumb.style.width = on.offsetWidth + 'px';
   thumb.style.transform = 'translateX(' + on.offsetLeft + 'px)';
-  if (animate === false) { void thumb.offsetWidth; thumb.style.transition = ''; }
 }
 
 function paintLevel() {
@@ -1534,6 +1543,110 @@ function paintLevel() {
   });
   placeLevelThumb();
 }
+
+// ---------- перетаскивание по сегменту сложности (как панель вкладок) ----------
+const LEVEL_DRAG_MIN = 6;
+let levelDrag = null;
+
+function levelButtons() {
+  return [...document.querySelectorAll('.levelBtn')].map(b => ({
+    el: b,
+    level: b.dataset.level,
+    left: b.offsetLeft,
+    width: b.offsetWidth,
+    center: b.offsetLeft + b.offsetWidth / 2
+  }));
+}
+
+// координата пальца → плавная позиция между уровнями (0 — легко, 2 — сложно)
+function levelProgress(x) {
+  const btns = levelButtons();
+  if (!btns.length || !btns[0].width) return 0;
+  if (x <= btns[0].center) return 0;
+  for (let i = 0; i < btns.length - 1; i++) {
+    if (x <= btns[i + 1].center) {
+      return i + (x - btns[i].center) / (btns[i + 1].center - btns[i].center);
+    }
+  }
+  return btns.length - 1;
+}
+
+// бегунок в промежуточной позиции: едет за пальцем между кнопками
+function placeLevelThumbAt(progress) {
+  const thumb = $('levelThumb');
+  const btns = levelButtons();
+  if (!thumb || !btns.length || !btns[0].width) return;
+  const i = Math.max(0, Math.min(btns.length - 1, Math.floor(progress)));
+  const j = Math.min(btns.length - 1, i + 1);
+  const k = progress - i;
+  const width = Math.round(btns[i].width + (btns[j].width - btns[i].width) * k);
+  const center = btns[i].center + (btns[j].center - btns[i].center) * k;
+  noAnim(thumb);
+  thumb.style.width = width + 'px';
+  thumb.style.transform = 'translateX(' + Math.round(center - width / 2) + 'px)';
+}
+
+function paintLevelNear(level) {
+  document.querySelectorAll('.levelBtn').forEach(b => {
+    b.classList.toggle('near', b.dataset.level === level);
+  });
+}
+
+function levelDragStart(e) {
+  if (levelDrag || e.isPrimary === false) return;
+  const btns = levelButtons();
+  if (btns.length < 2 || !btns[0].width) return;
+  e.stopPropagation();   // это жест по сложности, а не свайп по вкладкам
+  levelDrag = { id: e.pointerId, x: e.clientX, locked: false, el: e.currentTarget, near: botLevel };
+}
+
+function levelDragMove(e) {
+  if (!levelDrag || e.pointerId !== levelDrag.id) return;
+  const seg = document.querySelector('.levelSeg');
+  if (!seg) return;
+  const dx = e.clientX - levelDrag.x;
+  if (!levelDrag.locked) {
+    if (Math.abs(dx) < LEVEL_DRAG_MIN) return;
+    levelDrag.locked = true;
+    document.body.classList.add('dragging');
+    if (levelDrag.el && levelDrag.el.setPointerCapture) {
+      try { levelDrag.el.setPointerCapture(levelDrag.id); } catch (err) {}
+    }
+  }
+  const box = seg.getBoundingClientRect();
+  const btns = levelButtons();
+  const p = levelProgress(e.clientX - box.left);
+  placeLevelThumbAt(p);
+  const near = btns[Math.max(0, Math.min(btns.length - 1, Math.round(p)))].level;
+  paintLevelNear(near);   // подсветка всегда под пальцем
+  if (near !== levelDrag.near) {
+    levelDrag.near = near;
+    haptic('light');      // вибрация только когда уровень сменился
+  }
+}
+
+function levelDragEnd(e) {
+  if (!levelDrag || (e && e.pointerId !== levelDrag.id)) return;
+  const d = levelDrag;
+  levelDrag = null;
+  document.body.classList.remove('dragging');
+  paintLevelNear(null);
+  if (!d.locked) { placeLevelThumb(); return; }   // это было нажатие — сработает кнопка
+  setBotLevel(d.near);
+  // клик от этого жеста не должен выбрать другой уровень повторно
+  const swallow = ev => { ev.preventDefault(); ev.stopPropagation(); };
+  document.addEventListener('click', swallow, true);
+  setTimeout(() => document.removeEventListener('click', swallow, true), 320);
+}
+
+(function wireLevelDrag() {
+  const seg = document.querySelector('.levelSeg');
+  if (!seg) return;
+  seg.addEventListener('pointerdown', levelDragStart);
+  seg.addEventListener('pointermove', levelDragMove);
+  seg.addEventListener('pointerup', levelDragEnd);
+  seg.addEventListener('pointercancel', levelDragEnd);
+})();
 
 function setBotLevel(level) {
   if (!LEVELS.includes(level)) return;
@@ -2255,8 +2368,6 @@ let swipe = null;
 
 const lastIndex = () => TABS.length - 1;
 const clampIndex = p => Math.max(0, Math.min(lastIndex(), p));
-const noAnim = el => { if (el) el.style.transition = 'none'; };
-const withAnim = el => { if (el && el.style.transition === 'none') { void el.offsetWidth; el.style.transition = ''; } };
 
 function tabWidth() {
   const vp = $('tabViewport');

@@ -33,9 +33,11 @@ const START_TEXT = `Привет! 👋 Добро пожаловать в Мин
 Нажмите «Играть», создайте партию с ботом или комнату для друга.
 🤖 Сложность ботов выбирается в меню: легко, обычно или сложно.
 🔊 Звук и вибрацию можно выключить кнопкой в шапке.
+🏅 В меню есть витрина достижений: заходите каждый день, побеждайте,
+ставьте рекорды — неделя и месяц подряд тоже считаются.
 
 👨‍💻 Автор: @SDam1iG
-📅 Версия: 1.24
+📅 Версия: 1.25
 💬 Есть идея или нашли ошибку? Напишите автору.`;
 
 if (!DATABASE_URL) {
@@ -70,6 +72,11 @@ async function initDb() {
       first_seen BIGINT NOT NULL,
       blocked INT NOT NULL DEFAULT 0
     );
+    CREATE TABLE IF NOT EXISTS visits (
+      user_id BIGINT NOT NULL,
+      day INT NOT NULL,
+      PRIMARY KEY (user_id, day)
+    );
     CREATE TABLE IF NOT EXISTS snake_scores (
       id SERIAL PRIMARY KEY,
       player_id BIGINT NOT NULL,
@@ -91,6 +98,80 @@ async function initDb() {
   await pool.query('ALTER TABLE users ADD COLUMN IF NOT EXISTS banned INT NOT NULL DEFAULT 0');
   await pool.query('ALTER TABLE broadcasts ADD COLUMN IF NOT EXISTS scheduled_at BIGINT');
   await pool.query('CREATE INDEX IF NOT EXISTS snake_scores_best ON snake_scores (score DESC)');
+}
+
+// ---- Достижения и серии заходов ----
+// День считаем по Москве: у аудитории один часовой пояс, и «заходил каждый
+// день» не должно сбиваться из-за UTC.
+const ACH_DAY_MS = 86400000;
+const ACH_TZ_SHIFT = 3 * 3600000;
+const achDay = (ts = Date.now()) => Math.floor((ts + ACH_TZ_SHIFT) / ACH_DAY_MS);
+
+// Серия заходов: текущая (день сегодня или вчера), лучшая и всего дней
+function achStreaks(dayList, today = achDay()) {
+  const days = [...new Set(dayList.map(Number))].filter(d => Number.isFinite(d)).sort((a, b) => a - b);
+  const total = days.length;
+  if (!total) return { current: 0, best: 0, total: 0, last: null };
+  let best = 1, run = 1;
+  for (let i = 1; i < days.length; i++) {
+    if (days[i] === days[i - 1]) continue;
+    run = days[i] === days[i - 1] + 1 ? run + 1 : 1;
+    if (run > best) best = run;
+  }
+  const last = days[total - 1];
+  let current = 0;
+  // серия не рвётся, если сегодня ещё не заходил, а вчера был
+  if (last === today || last === today - 1) {
+    current = 1;
+    for (let i = total - 1; i > 0; i--) {
+      if (days[i] === days[i - 1]) continue;
+      if (days[i] === days[i - 1] + 1) current++;
+      else break;
+    }
+  }
+  return { current, best: Math.max(best, current), total, last };
+}
+
+// Самая длинная серия побед подряд по истории партий
+function achWinStreak(results) {
+  let best = 0, run = 0;
+  for (const r of results) {
+    run = r.outcome === 'win' ? run + 1 : 0;
+    if (run > best) best = run;
+  }
+  return best;
+}
+
+// Витрина: у каждой награды метрика, цель и подпись
+const ACH_LIST = [
+  { id: 'first_day', icon: '🌱', title: 'Первый заход', desc: 'Зайти в бота хотя бы раз', metric: 'days', goal: 1 },
+  { id: 'week', icon: '🔥', title: 'Неделя подряд', desc: 'Заходить 7 дней подряд', metric: 'streak', goal: 7 },
+  { id: 'month', icon: '🗓️', title: 'Месяц подряд', desc: 'Заходить 30 дней подряд', metric: 'streak', goal: 30 },
+  { id: 'hundred_days', icon: '📆', title: 'Сотый день', desc: 'Провести в играх 100 дней', metric: 'days', goal: 100 },
+  { id: 'first_game', icon: '🎮', title: 'Первая партия', desc: 'Сыграть одну партию', metric: 'games', goal: 1 },
+  { id: 'ten_games', icon: '🎲', title: 'Десяток партий', desc: 'Сыграть 10 партий', metric: 'games', goal: 10 },
+  { id: 'fifty_games', icon: '💯', title: 'Полсотни партий', desc: 'Сыграть 50 партий', metric: 'games', goal: 50 },
+  { id: 'first_win', icon: '🎯', title: 'Первая победа', desc: 'Выиграть партию', metric: 'wins', goal: 1 },
+  { id: 'ten_wins', icon: '🏅', title: 'Десять побед', desc: 'Выиграть 10 партий', metric: 'wins', goal: 10 },
+  { id: 'fifty_wins', icon: '🏆', title: 'Пятьдесят побед', desc: 'Выиграть 50 партий', metric: 'wins', goal: 50 },
+  { id: 'win_streak', icon: '⚡', title: 'Три подряд', desc: 'Выиграть три партии подряд', metric: 'winStreak', goal: 3 },
+  { id: 'all_games', icon: '🧩', title: 'Мастер на все руки', desc: 'Сыграть в 6 разных играх', metric: 'gamesPlayed', goal: 6 },
+  { id: 'snake_gourmet', icon: '🐍', title: 'Змейка-гурман', desc: 'Съесть 15 яблок за одну партию', metric: 'snakeBest', goal: 15 }
+];
+
+// Превращаем цифры в витрину: что открыто и сколько осталось
+function achEvaluate(stats) {
+  const src = stats || {};
+  return ACH_LIST.map(a => {
+    const value = Math.max(0, Number(src[a.metric]) || 0);
+    const unlocked = value >= a.goal;
+    return {
+      id: a.id, icon: a.icon, title: a.title, desc: a.desc,
+      value: Math.min(value, a.goal), raw: value, goal: a.goal,
+      progress: Math.min(1, a.goal ? value / a.goal : 1),
+      unlocked
+    };
+  });
 }
 
 // ---- Telegram ----
@@ -2256,6 +2337,43 @@ function liveTables() {
   };
 }
 
+// отметить сегодняшний заход (повторный в тот же день ничего не меняет)
+async function registerVisit(userId) {
+  const day = achDay();
+  await q('INSERT INTO visits (user_id, day) VALUES ($1, $2) ON CONFLICT DO NOTHING', [userId, day])
+    .catch(e => console.error('visit', e));
+  return day;
+}
+
+// всё, что нужно витрине: серия заходов, партии, победы, рекорд змейки
+async function computeAchievements(userId) {
+  const [visitRows, resultRows, snakeRow] = await Promise.all([
+    q('SELECT day FROM visits WHERE user_id = $1 ORDER BY day ASC', [userId]),
+    q('SELECT game, outcome, played_at FROM results WHERE player_id = $1 ORDER BY played_at ASC LIMIT 5000', [userId]),
+    one('SELECT MAX(score) AS best FROM snake_scores WHERE player_id = $1', [userId])
+  ]);
+  const streak = achStreaks(visitRows.map(r => r.day));
+  const games = resultRows.length;
+  const wins = resultRows.filter(r => r.outcome === 'win').length;
+  const gamesPlayed = new Set(resultRows.map(r => r.game)).size;
+  const stats = {
+    days: streak.total, streak: streak.current, bestStreak: streak.best,
+    games, wins, gamesPlayed,
+    winStreak: achWinStreak(resultRows),
+    snakeBest: Number((snakeRow && snakeRow.best) || 0)
+  };
+  return { stats, list: achEvaluate(stats), day: achDay() };
+}
+
+async function sendAchievements(ws, userId) {
+  if (!ws) return;
+  try {
+    send(ws, { type: 'achievements', ...(await computeAchievements(userId)) });
+  } catch (e) {
+    console.error('achievements', e);
+  }
+}
+
 async function recordOutcome(room, res) {
   const t = unix();
   for (const p of room.players) {
@@ -2274,6 +2392,11 @@ async function recordOutcome(room, res) {
           [p.user.id, p.user.name, score, t]).catch(e => console.error('snake score', e));
       }
     }
+  }
+  // витрина достижений обновляется сразу после партии — новые награды
+  // прилетают игроку, пока он ещё смотрит на итог
+  for (const p of room.players) {
+    if (!p.bot && p.ws) sendAchievements(p.ws, p.user.id).catch(() => {});
   }
 }
 
@@ -2489,7 +2612,12 @@ async function handleMessage(ws, raw) {
     const row = await one('SELECT banned FROM users WHERE id = $1', [user.id]);
     if (row && row.banned) return send(ws, { type: 'error', message: 'Доступ к играм закрыт администратором' });
     sessions.set(ws, { user, roomCode: null });
-    return send(ws, { type: 'authed', user });
+    await registerVisit(user.id);
+    const achievements = await computeAchievements(user.id).catch(e => {
+      console.error('achievements', e);
+      return null;
+    });
+    return send(ws, { type: 'authed', user, achievements });
   }
 
   const sess = sessions.get(ws);
@@ -2532,6 +2660,8 @@ async function handleMessage(ws, raw) {
   }
 
   if (msg.type === 'leave') return leaveRoom(ws);
+
+  if (msg.type === 'achievements') return sendAchievements(ws, sess.user.id);
 
   const room = rooms.get(sess.roomCode);
   if (!room) return send(ws, { type: 'error', message: 'Вы не в комнате' });

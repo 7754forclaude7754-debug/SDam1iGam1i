@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Мини-игры</title>
+<title>MEZHDUHODIE</title>
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Roboto+Flex:wght@400;500;700&display=swap" rel="stylesheet">
@@ -114,6 +114,13 @@ body {
 .kicker { font-size: 14px; color: var(--on-surface-variant); }
 h1, h2, h3 { overflow-wrap: break-word; min-width: 0; }
 h1 { margin: 4px 0 0; font-size: 34px; line-height: 1.1; font-weight: 700; }
+/* имя бренда: пишем обычными буквами, показываем капсом — так его правильно читают скринридеры */
+h1.brand { font-size: clamp(18px, 5.4vw, 30px); letter-spacing: .06em; text-transform: uppercase; white-space: nowrap; }
+@media (max-width: 400px) {
+  /* на узком экране у кнопки темы остаётся только иконка — имя помещается в строку */
+  .theme-btn span { display: none; }
+  .theme-btn { padding: 10px 12px; }
+}
 h2 { margin: 0 0 10px; font-size: 19px; font-weight: 700; }
 h3 { margin: 10px 0 4px; font-size: 15px; font-weight: 700; }
 .theme-btn {
@@ -142,6 +149,7 @@ h3 { margin: 10px 0 4px; font-size: 15px; font-weight: 700; }
 .levelSeg {
   position: relative; display: inline-flex; gap: 2px; padding: 3px;
   border-radius: 999px; background: var(--surface-high);
+  touch-action: pan-y;   /* горизонталь наша: палец тянет бегунок, вертикаль — странице */
 }
 .levelThumb {
   position: absolute; top: 3px; left: 0; height: calc(100% - 6px); border-radius: 999px;
@@ -157,11 +165,16 @@ h3 { margin: 10px 0 4px; font-size: 15px; font-weight: 700; }
 }
 .levelBtn:active { transform: scale(.95); }
 .levelBtn.on { color: var(--on-tertiary-container); font-weight: 700; }
+/* уровень, к которому сейчас ведёт палец */
+.levelBtn.near { color: var(--on-tertiary-container); transform: scale(1.06); }
+/* во время перетаскивания бегунок не догоняет сам себя */
+body.dragging .levelThumb { transition: none; }
 
 /* ---- Вкладки: главная с играми, достижения, рейтинг ---- */
 :root { --tabbar-h: 68px; }
 .tabbar {
   position: fixed; left: 0; right: 0; bottom: 0; z-index: 45;
+  touch-action: none;   /* жест по доку — наш, страница не скроллится */
   padding: 6px 8px calc(6px + env(safe-area-inset-bottom, 0px));
   background: var(--surface-high); border-top: 1px solid var(--surface-highest);
   box-shadow: 0 -6px 18px rgba(70, 56, 104, .06);
@@ -186,6 +199,11 @@ h3 { margin: 10px 0 4px; font-size: 15px; font-weight: 700; }
 .tab:active { transform: scale(.95); }
 .tab .m3i { width: 24px; height: 24px; position: relative; z-index: 1; }
 .tabLabel { position: relative; z-index: 1; }
+.tab .m3i { transition: transform .22s var(--spring), color .25s var(--emph); }
+.tab.near { color: var(--on-surface); }
+.tab.near .m3i { transform: scale(1.16) translateY(-1px); }
+.tab.near .tabLabel { transform: translateY(-1px); }
+.tabLabel { transition: transform .22s var(--spring); }
 .tab.on { color: var(--on-primary-container); }
 .tab.on .m3i { color: var(--primary); animation: tabIconPop .42s var(--spring); }
 @keyframes tabIconPop {
@@ -193,17 +211,20 @@ h3 { margin: 10px 0 4px; font-size: 15px; font-weight: 700; }
   55% { transform: translateY(-2px) scale(1.1); }
   100% { transform: none; }
 }
-/* панель выезжает со стороны движения: вправо — справа, влево — слева */
-.tabPanel.slideR { animation: tabInR .36s var(--emph) both; }
-.tabPanel.slideL { animation: tabInL .36s var(--emph) both; }
-@keyframes tabInR {
-  from { opacity: 0; transform: translate3d(34px, 0, 0) scale(.985); }
-  to { opacity: 1; transform: none; }
+/* лента вкладок: тянется пальцем, высота подстраивается под активную */
+.tabViewport {
+  position: relative; overflow: hidden;
+  transition: height .32s var(--emph);
 }
-@keyframes tabInL {
-  from { opacity: 0; transform: translate3d(-34px, 0, 0) scale(.985); }
-  to { opacity: 1; transform: none; }
+.tabTrack {
+  display: flex; align-items: flex-start; width: 100%;
+  transition: transform .36s var(--emph);
+  will-change: transform;
 }
+.tabPanel { flex: 0 0 100%; min-width: 0; }
+/* во время перетаскивания движение идёт строго за пальцем */
+body.dragging .tabTrack, body.dragging .tabIndicator { transition: none; }
+body.dragging { user-select: none; -webkit-user-select: none; cursor: grabbing; }
 /* точка «есть новая награда» */
 .tabDot {
   position: absolute; top: 5px; right: calc(50% - 21px); width: 8px; height: 8px; border-radius: 50%;
@@ -211,6 +232,7 @@ h3 { margin: 10px 0 4px; font-size: 15px; font-weight: 700; }
 }
 /* контент не уезжает под панель вкладок */
 body { padding-bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom, 0px)); }
+#tabViewport { touch-action: pan-y; }   /* вертикальный скролл — браузеру, горизонталь — нам */
 .tabPanel > .ach, .tabPanel > .stats { margin-top: 0; }
 
 /* Статус */
@@ -1067,7 +1089,7 @@ body { padding-bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom, 0px));
   <header class="top">
     <div class="kicker" id="greet">Подключение...</div>
     <div class="titlerow">
-      <h1>Мини-игры</h1>
+      <h1 class="brand">Mezhduhodie</h1>
       <div class="tools">
         <button class="icon-btn" id="soundBtn" onclick="toggleSound()" title="Звук и вибрация" aria-label="Звук и вибрация" aria-pressed="true"><svg class="m3i" aria-hidden="true" focusable="false"><use href="#i-sound"></use></svg></button>
         <button class="theme-btn" id="themeBtn" onclick="toggleTheme()"><svg class="m3i" aria-hidden="true" focusable="false"><use href="#i-moon"></use></svg><span>Тёмная тема</span></button>
@@ -1079,6 +1101,8 @@ body { padding-bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom, 0px));
 
   <!-- Меню -->
   <section id="menu">
+   <div class="tabViewport" id="tabViewport">
+    <div class="tabTrack" id="tabTrack">
     <!-- Вкладка 1: главная с играми -->
     <div class="tabPanel" id="tab-games" role="tabpanel" aria-labelledby="tabbtn-games">
     <div class="levelRow" id="levelRow" role="group" aria-label="Сложность ботов">
@@ -1177,7 +1201,7 @@ body { padding-bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom, 0px));
     </div>
 
     <!-- Вкладка 2: достижения -->
-    <div class="tabPanel hidden" id="tab-ach" role="tabpanel" aria-labelledby="tabbtn-ach">
+    <div class="tabPanel" id="tab-ach" role="tabpanel" aria-labelledby="tabbtn-ach" aria-hidden="true">
     <section class="ach" id="ach">
       <h2>Достижения</h2>
       <div class="achStreak" id="achStreak"></div>
@@ -1186,12 +1210,14 @@ body { padding-bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom, 0px));
     </div>
 
     <!-- Вкладка 3: рейтинг игроков -->
-    <div class="tabPanel hidden" id="tab-stats" role="tabpanel" aria-labelledby="tabbtn-stats">
+    <div class="tabPanel" id="tab-stats" role="tabpanel" aria-labelledby="tabbtn-stats" aria-hidden="true">
     <section class="stats" id="stats">
       <h2>Рейтинг игроков</h2>
       <div id="statsBox"><div class="empty">Загрузка...</div></div>
     </section>
     </div>
+    </div>
+   </div>
   </section>
 
   <!-- Игра -->
@@ -1501,15 +1527,19 @@ const LEVEL_RU = { easy: 'легко', normal: 'обычно', hard: 'сложн
 let botLevel = 'normal';
 try { const savedLevel = localStorage.getItem(LEVEL_KEY); if (LEVELS.includes(savedLevel)) botLevel = savedLevel; } catch (e) {}
 
+// общие помощники: включить/выключить переход на один вызов
+// (без перезапуска анимации на каждом кадре жеста)
+const noAnim = el => { if (el) el.style.transition = 'none'; };
+const withAnim = el => { if (el && el.style.transition === 'none') { void el.offsetWidth; el.style.transition = ''; } };
+
 // бегунок сложности перекатывается к выбранной кнопке
 function placeLevelThumb(animate) {
   const thumb = $('levelThumb');
   const on = document.querySelector('.levelBtn.on');
   if (!thumb || !on || !on.offsetWidth) return;
-  if (animate === false) thumb.style.transition = 'none';
+  if (animate === false) noAnim(thumb); else withAnim(thumb);
   thumb.style.width = on.offsetWidth + 'px';
   thumb.style.transform = 'translateX(' + on.offsetLeft + 'px)';
-  if (animate === false) { void thumb.offsetWidth; thumb.style.transition = ''; }
 }
 
 function paintLevel() {
@@ -1520,6 +1550,110 @@ function paintLevel() {
   });
   placeLevelThumb();
 }
+
+// ---------- перетаскивание по сегменту сложности (как панель вкладок) ----------
+const LEVEL_DRAG_MIN = 6;
+let levelDrag = null;
+
+function levelButtons() {
+  return [...document.querySelectorAll('.levelBtn')].map(b => ({
+    el: b,
+    level: b.dataset.level,
+    left: b.offsetLeft,
+    width: b.offsetWidth,
+    center: b.offsetLeft + b.offsetWidth / 2
+  }));
+}
+
+// координата пальца → плавная позиция между уровнями (0 — легко, 2 — сложно)
+function levelProgress(x) {
+  const btns = levelButtons();
+  if (!btns.length || !btns[0].width) return 0;
+  if (x <= btns[0].center) return 0;
+  for (let i = 0; i < btns.length - 1; i++) {
+    if (x <= btns[i + 1].center) {
+      return i + (x - btns[i].center) / (btns[i + 1].center - btns[i].center);
+    }
+  }
+  return btns.length - 1;
+}
+
+// бегунок в промежуточной позиции: едет за пальцем между кнопками
+function placeLevelThumbAt(progress) {
+  const thumb = $('levelThumb');
+  const btns = levelButtons();
+  if (!thumb || !btns.length || !btns[0].width) return;
+  const i = Math.max(0, Math.min(btns.length - 1, Math.floor(progress)));
+  const j = Math.min(btns.length - 1, i + 1);
+  const k = progress - i;
+  const width = Math.round(btns[i].width + (btns[j].width - btns[i].width) * k);
+  const center = btns[i].center + (btns[j].center - btns[i].center) * k;
+  noAnim(thumb);
+  thumb.style.width = width + 'px';
+  thumb.style.transform = 'translateX(' + Math.round(center - width / 2) + 'px)';
+}
+
+function paintLevelNear(level) {
+  document.querySelectorAll('.levelBtn').forEach(b => {
+    b.classList.toggle('near', b.dataset.level === level);
+  });
+}
+
+function levelDragStart(e) {
+  if (levelDrag || e.isPrimary === false) return;
+  const btns = levelButtons();
+  if (btns.length < 2 || !btns[0].width) return;
+  e.stopPropagation();   // это жест по сложности, а не свайп по вкладкам
+  levelDrag = { id: e.pointerId, x: e.clientX, locked: false, el: e.currentTarget, near: botLevel };
+}
+
+function levelDragMove(e) {
+  if (!levelDrag || e.pointerId !== levelDrag.id) return;
+  const seg = document.querySelector('.levelSeg');
+  if (!seg) return;
+  const dx = e.clientX - levelDrag.x;
+  if (!levelDrag.locked) {
+    if (Math.abs(dx) < LEVEL_DRAG_MIN) return;
+    levelDrag.locked = true;
+    document.body.classList.add('dragging');
+    if (levelDrag.el && levelDrag.el.setPointerCapture) {
+      try { levelDrag.el.setPointerCapture(levelDrag.id); } catch (err) {}
+    }
+  }
+  const box = seg.getBoundingClientRect();
+  const btns = levelButtons();
+  const p = levelProgress(e.clientX - box.left);
+  placeLevelThumbAt(p);
+  const near = btns[Math.max(0, Math.min(btns.length - 1, Math.round(p)))].level;
+  paintLevelNear(near);   // подсветка всегда под пальцем
+  if (near !== levelDrag.near) {
+    levelDrag.near = near;
+    haptic('light');      // вибрация только когда уровень сменился
+  }
+}
+
+function levelDragEnd(e) {
+  if (!levelDrag || (e && e.pointerId !== levelDrag.id)) return;
+  const d = levelDrag;
+  levelDrag = null;
+  document.body.classList.remove('dragging');
+  paintLevelNear(null);
+  if (!d.locked) { placeLevelThumb(); return; }   // это было нажатие — сработает кнопка
+  setBotLevel(d.near);
+  // клик от этого жеста не должен выбрать другой уровень повторно
+  const swallow = ev => { ev.preventDefault(); ev.stopPropagation(); };
+  document.addEventListener('click', swallow, true);
+  setTimeout(() => document.removeEventListener('click', swallow, true), 320);
+}
+
+(function wireLevelDrag() {
+  const seg = document.querySelector('.levelSeg');
+  if (!seg) return;
+  seg.addEventListener('pointerdown', levelDragStart);
+  seg.addEventListener('pointermove', levelDragMove);
+  seg.addEventListener('pointerup', levelDragEnd);
+  seg.addEventListener('pointercancel', levelDragEnd);
+})();
 
 function setBotLevel(level) {
   if (!LEVELS.includes(level)) return;
@@ -2193,6 +2327,8 @@ function renderAchievements(data) {
     '<span class="achBar"><span style="width:' + Math.round((a.progress || 0) * 100) + '%"></span></span>' +
     '</div>').join('');
 
+  syncTabHeight();   // витрина могла стать выше
+
   // о новых наградах сообщаем плашкой и звуком, уже полученные — молча
   const unlockedIds = list.filter(a => a.unlocked).map(a => a.id);
   if (achSeen) {
@@ -2230,9 +2366,65 @@ function toMenu() {
 
 // ---- Вкладки меню: главная с играми, достижения, рейтинг ----
 const TABS = ['games', 'ach', 'stats'];
-let tab = 'games';   // всегда открываемся на играх
+const SWIPE_MIN = 8;        // сдвиг в пикселях, ниже которого жест считается нажатием
+const SWIPE_POWER = .32;    // сопротивление, когда тянем за крайнюю вкладку
+let tab = 'games';          // всегда открываемся на играх
+let tabIndex = 0;
+let swipeGuard = false;     // после свайпа клик по кнопке не должен срабатывать второй раз
+let swipe = null;
 
-function applyTab() {
+const lastIndex = () => TABS.length - 1;
+const clampIndex = p => Math.max(0, Math.min(lastIndex(), p));
+
+function tabWidth() {
+  const vp = $('tabViewport');
+  return vp ? Math.round(vp.clientWidth) : 0;
+}
+
+// бегунок едет вслед за пальцем; между вкладками — плавно между их центрами
+function moveIndicator(progress, animate) {
+  const ind = $('tabIndicator');
+  const centers = TABS.map(t => { const b = $('tabbtn-' + t); return b ? b.offsetLeft + b.offsetWidth / 2 : 0; });
+  if (!ind || !centers[1]) return;   // без раскладки (jsdom) не двигаем
+  const i = clampIndex(Math.floor(progress));
+  const j = clampIndex(i + 1);
+  const k = progress - i;
+  const width = 62;
+  const x = Math.round(centers[i] + (centers[j] - centers[i]) * k - width / 2);
+  if (animate === false) noAnim(ind); else withAnim(ind);
+  ind.style.width = width + 'px';
+  ind.style.transform = 'translateX(' + x + 'px)';
+}
+
+// лента панелей: каждая вкладка — ровно одна ширина окна, поэтому сдвиг в процентах
+// (не зависит от размеров экрана и не требует пересчёта при повороте)
+function setTrack(progress, animate) {
+  const track = $('tabTrack');
+  if (!track) return;
+  if (animate === false) noAnim(track); else withAnim(track);
+  const pct = Math.round(-progress * 1000) / 10;
+  track.style.transform = 'translate3d(' + pct + '%, 0, 0)';
+}
+
+function panelHeight(name) {
+  const p = $('tab-' + name);
+  if (!p) return 0;
+  const r = Math.round(p.getBoundingClientRect().height);
+  return r > 0 ? r : Math.round(p.offsetHeight || 0);
+}
+
+// высота окна подстраивается под видимую панель — иначе под короткой осталась бы дырка
+function setHeight(h, animate) {
+  const vp = $('tabViewport');
+  if (!vp || !h) return;
+  if (animate === false) noAnim(vp); else withAnim(vp);
+  vp.style.height = h + 'px';
+}
+
+// содержимое панели выросло (награды, рейтинг) — подгоняем высоту ленты
+function syncTabHeight() { setHeight(panelHeight(tab), false); }
+
+function paintTabs() {
   for (const t of TABS) {
     const btn = $('tabbtn-' + t), panel = $('tab-' + t);
     const on = t === tab;
@@ -2240,48 +2432,42 @@ function applyTab() {
       btn.classList.toggle('on', on);
       btn.setAttribute('aria-selected', on ? 'true' : 'false');
     }
-    if (panel) panel.classList.toggle('hidden', !on);
+    if (panel) {
+      panel.setAttribute('aria-hidden', on ? 'false' : 'true');
+      if (on) panel.removeAttribute('inert'); else panel.setAttribute('inert', '');
+    }
   }
 }
 
-// бегунок под панелью вкладок: перекатывается к активной
-function placeTabIndicator(animate) {
-  const ind = $('tabIndicator');
-  const btn = $('tabbtn-' + tab);
-  if (!ind || !btn || !btn.offsetWidth) return;   // в jsdom без раскладки не двигаем
-  const width = 62;
-  const x = Math.round(btn.offsetLeft + (btn.offsetWidth - width) / 2);
-  if (animate === false) ind.style.transition = 'none';
-  ind.style.width = width + 'px';
-  ind.style.transform = 'translateX(' + x + 'px)';
-  if (animate === false) { void ind.offsetWidth; ind.style.transition = ''; }
+// вкладка, к которой ведёт палец: чуть крупнее иконка и подпись
+function paintNear(i) {
+  TABS.forEach((t, k) => {
+    const btn = $('tabbtn-' + t);
+    if (btn) btn.classList.toggle('near', k === i);
+  });
 }
 
-// панель выезжает со стороны движения
-function slidePanel(name, dir) {
-  const panel = $('tab-' + name);
-  if (!panel) return;
-  const cls = dir === 'l' ? 'slideL' : 'slideR';
-  panel.classList.remove('slideL', 'slideR');
-  void panel.offsetWidth;   // перезапуск анимации, если листаем туда-сюда быстро
-  panel.classList.add(cls);
-  const done = () => { panel.classList.remove(cls); panel.removeEventListener('animationend', done); };
-  panel.addEventListener('animationend', done);
+function applyTab(animate) {
+  if (animate === undefined) animate = true;
+  tabIndex = TABS.indexOf(tab);
+  paintTabs();
+  setTrack(tabIndex, animate);
+  moveIndicator(tabIndex, animate);
+  setHeight(panelHeight(tab), animate);
 }
 
-function setTab(name) {
+function activateTab(name, opts) {
+  opts = opts || {};
   if (!TABS.includes(name)) name = 'games';
   const from = tab;
   const moved = from !== name;
   tab = name;
-  applyTab();
-  placeTabIndicator();
+  applyTab(opts.animate !== false);
   if (moved) {
-    slidePanel(name, TABS.indexOf(name) > TABS.indexOf(from) ? 'r' : 'l');
-    sfx('tap');
+    if (opts.silent !== true) sfx('tap');
+    const top = document.scrollingElement || document.documentElement;
+    if (top) top.scrollTop = 0;   // новая вкладка — с начала
   }
-  const top = document.scrollingElement || document.documentElement;
-  if (top) top.scrollTop = 0;   // новая вкладка — с начала, повторный тап — тоже наверх
   if (name === 'ach') {
     $('achDot').classList.add('hidden');   // награды уже видели
     if (authed) send({ type: 'achievements' });   // серия могла смениться
@@ -2289,10 +2475,126 @@ function setTab(name) {
   if (name === 'stats' && moved) loadStats();     // свежие цифры
 }
 
-// первичная расстановка бегунков и пересчёт при повороте экрана
-placeTabIndicator(false);
+function setTab(name) {
+  if (swipeGuard) return;   // жест уже переключил вкладку
+  activateTab(name);
+}
+
+// ---------- жесты: свайп по контенту и перетаскивание по панели вкладок ----------
+function dragStart(e, mode) {
+  if (swipe || e.isPrimary === false || TABS.length < 2) return;
+  swipe = {
+    mode, id: e.pointerId, x: e.clientX, y: e.clientY,
+    from: tabIndex, progress: tabIndex, locked: false, near: -1
+  };
+  if (mode === 'dock') {
+    const btn = e.target && e.target.closest ? e.target.closest('.tab') : null;
+    const i = btn ? TABS.indexOf(btn.id.replace('tabbtn-', '')) : tabIndex;
+    swipe.near = i;
+    paintNear(i);   // прижал вкладку — она сразу отозвалась
+  }
+  // захват берём не сразу, а только когда жест стал сдвигом:
+  // иначе Safari может проглотить клик по кнопке от простого нажатия
+  swipe.el = e.currentTarget;
+}
+
+// перевод координаты пальца на панели вкладок в позицию между вкладками
+function progressFromX(x) {
+  const centers = TABS.map(t => { const b = $('tabbtn-' + t); return b ? b.offsetLeft + b.offsetWidth / 2 : 0; });
+  if (!centers[1]) return tabIndex;
+  if (x <= centers[0]) return 0;
+  for (let i = 0; i < centers.length - 1; i++) {
+    if (x <= centers[i + 1]) return i + (x - centers[i]) / (centers[i + 1] - centers[i]);
+  }
+  return lastIndex();
+}
+
+function dragMove(e) {
+  if (!swipe || e.pointerId !== swipe.id) return;
+  const dx = e.clientX - swipe.x;
+  const dy = e.clientY - swipe.y;
+  if (!swipe.locked) {
+    if (Math.abs(dx) < SWIPE_MIN && Math.abs(dy) < SWIPE_MIN) return;
+    if (Math.abs(dy) > Math.abs(dx) * 1.2) {   // вертикальный жест — отдаём странице
+      if (swipe.mode === 'content') { swipe = null; paintNear(-1); }
+      return;
+    }
+    swipe.locked = true;
+    document.body.classList.add('dragging');
+    if (swipe.el && swipe.el.setPointerCapture) {
+      try { swipe.el.setPointerCapture(swipe.id); } catch (err) {}
+    }
+  }
+  let p;
+  if (swipe.mode === 'dock') {
+    const inner = document.querySelector('.tabbarInner');
+    const box = inner ? inner.getBoundingClientRect() : null;
+    if (box && box.width) p = progressFromX(e.clientX - box.left);
+    else p = swipe.from - dx / Math.max(1, tabWidth());
+  } else {
+    p = swipe.from - dx / Math.max(1, tabWidth());
+  }
+  if (p < 0) p = p * SWIPE_POWER;                                  // за левым краем — сопротивление
+  if (p > lastIndex()) p = lastIndex() + (p - lastIndex()) * SWIPE_POWER;
+  swipe.progress = p;
+  setTrack(p, false);
+  moveIndicator(p, false);
+  const near = clampIndex(Math.round(p));
+  if (near !== swipe.near) {
+    swipe.near = near;
+    setHeight(Math.max(panelHeight(TABS[swipe.from]), panelHeight(TABS[near])), false);
+  }
+  paintNear(near);
+}
+
+function dragEnd(e) {
+  if (!swipe || (e && e.pointerId !== swipe.id)) return;
+  const d = swipe;
+  swipe = null;
+  document.body.classList.remove('dragging');
+  paintNear(-1);
+  if (!d.locked) return;   // это было нажатие — дальше сработает клик по кнопке
+  swipeGuard = true;
+  setTimeout(() => { swipeGuard = false; }, 260);
+  // палец прошёл по кнопке — клик от этого жеста не должен её нажать
+  const swallow = ev => { ev.preventDefault(); ev.stopPropagation(); };
+  document.addEventListener('click', swallow, true);
+  setTimeout(() => document.removeEventListener('click', swallow, true), 320);
+  let target = clampIndex(Math.round(d.progress));
+  if (Math.abs(d.progress - d.from) < 0.14) target = d.from;   // чуть двинул — вернулись назад
+  const name = TABS[target];
+  if (name === tab) applyTab(true);   // лента просто доводится на место
+  else activateTab(name);
+}
+
+(function wireTabs() {
+  const vp = $('tabViewport'), bar = $('tabbar');
+  if (vp) {
+    vp.addEventListener('pointerdown', e => {
+      // из полей ввода свайп не начинаем: там выделение текста
+      if (e.target && e.target.closest && e.target.closest('input, textarea, select')) return;
+      dragStart(e, 'content');
+    });
+    vp.addEventListener('pointermove', dragMove);
+    vp.addEventListener('pointerup', dragEnd);
+    vp.addEventListener('pointercancel', dragEnd);
+  }
+  if (bar) {
+    bar.addEventListener('pointerdown', e => dragStart(e, 'dock'));
+    bar.addEventListener('pointermove', dragMove);
+    bar.addEventListener('pointerup', dragEnd);
+    bar.addEventListener('pointercancel', dragEnd);
+  }
+})();
+
+// первичная расстановка и пересчёт при повороте экрана
+applyTab(false);
 placeLevelThumb(false);
-window.addEventListener('resize', () => { placeTabIndicator(false); placeLevelThumb(false); });
+window.addEventListener('resize', () => { applyTab(false); placeLevelThumb(false); });
+// шрифт догрузился — высота панелей могла измениться
+if (document.fonts && document.fonts.ready && document.fonts.ready.then) {
+  document.fonts.ready.then(() => applyTab(false)).catch(() => {});
+}
 
 function showMenu() {
   seaDraft = { ships: [], dir: 'h' };
@@ -2300,8 +2602,10 @@ function showMenu() {
   if (authed) send({ type: 'achievements' });
   $('menu').classList.remove('hidden');
   $('tabbar').classList.remove('hidden');
-  applyTab();
-  placeTabIndicator(false);   // возвращаемся — бегунок уже на месте, без перекатывания
+  swipe = null;
+  document.body.classList.remove('dragging');
+  paintNear(-1);
+  applyTab(false);   // возвращаемся — лента и бегунок уже на месте, без анимации
   initCardReveal(true);   // карточки снова проявляются по мере прокрутки
   $('game').classList.add('hidden');
   $('monoArea').classList.add('hidden');
@@ -2311,6 +2615,9 @@ function showMenu() {
 function showGame() {
   $('menu').classList.add('hidden');
   $('tabbar').classList.add('hidden');   // в партии вкладки не мешают
+  swipe = null;
+  document.body.classList.remove('dragging');
+  paintNear(-1);
   $('game').classList.remove('hidden');
 }
 
@@ -3195,6 +3502,7 @@ async function loadStats() {
   const box = $('statsBox');
   if (!rows.length) {
     box.innerHTML = '<div class="empty">Пока нет партий. Сыграйте первую!</div>';
+    syncTabHeight();
     return;
   }
   // группируем по игрокам: общие итоги и разбивка по играм
@@ -3221,6 +3529,7 @@ async function loadStats() {
       <div class="pdetail">${detail}</div>
     </div>`;
   }).join('');
+  syncTabHeight();   // список мог стать выше
 }
 
 function togglePlayer(i) {

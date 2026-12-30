@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Дворик</title>
+<title>MEZHDUHODIE</title>
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Roboto+Flex:wght@400;500;700&display=swap" rel="stylesheet">
@@ -114,6 +114,13 @@ body {
 .kicker { font-size: 14px; color: var(--on-surface-variant); }
 h1, h2, h3 { overflow-wrap: break-word; min-width: 0; }
 h1 { margin: 4px 0 0; font-size: 34px; line-height: 1.1; font-weight: 700; }
+/* имя бренда: пишем обычными буквами, показываем капсом — так его правильно читают скринридеры */
+h1.brand { font-size: clamp(18px, 5.4vw, 30px); letter-spacing: .06em; text-transform: uppercase; white-space: nowrap; }
+@media (max-width: 400px) {
+  /* на узком экране у кнопки темы остаётся только иконка — имя помещается в строку */
+  .theme-btn span { display: none; }
+  .theme-btn { padding: 10px 12px; }
+}
 h2 { margin: 0 0 10px; font-size: 19px; font-weight: 700; }
 h3 { margin: 10px 0 4px; font-size: 15px; font-weight: 700; }
 .theme-btn {
@@ -1082,7 +1089,7 @@ body { padding-bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom, 0px));
   <header class="top">
     <div class="kicker" id="greet">Подключение...</div>
     <div class="titlerow">
-      <h1>Дворик</h1>
+      <h1 class="brand">Mezhduhodie</h1>
       <div class="tools">
         <button class="icon-btn" id="soundBtn" onclick="toggleSound()" title="Звук и вибрация" aria-label="Звук и вибрация" aria-pressed="true"><svg class="m3i" aria-hidden="true" focusable="false"><use href="#i-sound"></use></svg></button>
         <button class="theme-btn" id="themeBtn" onclick="toggleTheme()"><svg class="m3i" aria-hidden="true" focusable="false"><use href="#i-moon"></use></svg><span>Тёмная тема</span></button>

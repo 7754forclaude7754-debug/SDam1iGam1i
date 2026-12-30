@@ -17,7 +17,7 @@ const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD; // задаётся в Render
 const WEBHOOK_PATH = '/tg/' + crypto.createHash('sha256').update(BOT_TOKEN || 'dev').digest('hex').slice(0, 24);
 const adminTokens = new Map(); // token -> время окончания
 
-const START_TEXT = `Привет! 👋 Добро пожаловать в Дворик.
+const START_TEXT = `Привет! 👋 Добро пожаловать в MEZHDUHODIE.
 
 Одиннадцать игр: заходите компанией по коду комнаты или играйте с ботом.
 
@@ -43,7 +43,7 @@ const START_TEXT = `Привет! 👋 Добро пожаловать в Дво
 Заходите каждый день: неделя и месяц подряд тоже считаются.
 
 👨‍💻 Автор: @SDam1iG
-📅 Версия: 1.31
+📅 Версия: 1.32
 💬 Есть идея или нашли ошибку? Напишите автору.`;
 
 if (!DATABASE_URL) {

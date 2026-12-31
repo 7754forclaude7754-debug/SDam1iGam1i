@@ -249,7 +249,7 @@ body.dragging .levelThumb { transition: none; }
 }
 .tab:active { transform: scale(.95); }
 .tab .m3i { width: 24px; height: 24px; position: relative; z-index: 1; }
-.tabLabel { position: relative; z-index: 1; }
+.tabLabel { position: relative; z-index: 1; white-space: nowrap; }
 .tab .m3i { transition: transform .22s var(--spring), color .25s var(--emph); }
 .tab.near { color: var(--on-surface); }
 .tab.near .m3i { transform: scale(1.16) translateY(-1px); }
@@ -1162,8 +1162,12 @@ h1.brand { text-shadow: 0 0 28px var(--port-halo); }
   padding-top: 12px;
   -webkit-backdrop-filter: blur(18px) saturate(150%); backdrop-filter: blur(18px) saturate(150%);
 }
+.tab { padding-bottom: 8px; }   /* подпись не прилипает к нижнему краю капсулы */
 .tabIndicator {
-  top: 8px; height: 34px; border-radius: 999px;
+  /* капсула обнимает иконку вместе с подписью: высота — вся вкладка,
+     ширина считается по тексту (см. tabPillWidths), иначе «Рейтинг»
+     и «Достижения» вылезали за овал */
+  top: 1px; height: calc(100% - 2px); border-radius: 999px;
   background: linear-gradient(180deg, var(--portal-2-soft), var(--portal-1-soft));
   box-shadow: inset 0 0 0 1.5px var(--portal-2), 0 0 22px var(--portal-2-soft);
 }
@@ -2779,6 +2783,20 @@ function tabWidth() {
 }
 
 // бегунок едет вслед за пальцем; между вкладками — плавно между их центрами
+// ширина капсулы под каждую вкладку: по подписи, но не уже 62px и не шире кнопки
+function tabPillWidths() {
+  return TABS.map(t => {
+    const btn = $('tabbtn-' + t);
+    if (!btn) return 62;
+    const label = btn.querySelector('.tabLabel');
+    const text = label ? Math.round(label.getBoundingClientRect().width) : 0;
+    const limit = btn.offsetWidth || 0;
+    let w = Math.max(62, text + 26);                  // по 13px от текста до края капсулы
+    if (limit) w = Math.min(w, Math.max(62, Math.round(limit)));
+    return w;
+  });
+}
+
 function moveIndicator(progress, animate) {
   const ind = $('tabIndicator');
   const centers = TABS.map(t => { const b = $('tabbtn-' + t); return b ? b.offsetLeft + b.offsetWidth / 2 : 0; });
@@ -2786,7 +2804,8 @@ function moveIndicator(progress, animate) {
   const i = clampIndex(Math.floor(progress));
   const j = clampIndex(i + 1);
   const k = progress - i;
-  const width = 62;
+  const pill = tabPillWidths();
+  const width = Math.round(pill[i] + (pill[j] - pill[i]) * k);
   const x = Math.round(centers[i] + (centers[j] - centers[i]) * k - width / 2);
   if (animate === false) noAnim(ind); else withAnim(ind);
   ind.style.width = width + 'px';

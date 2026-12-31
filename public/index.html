@@ -78,8 +78,8 @@
   /* тени: мягкие и рассеянные; лента вкладок оставляет по бокам запас
      --card-gutter, чтобы тень не срезалась её краем */
   --shadow-ctl: 0 6px 16px rgba(76, 29, 149, .12);
-  --shadow-card: 0 8px 20px rgba(76, 29, 149, .12), 0 2px 4px rgba(76, 29, 149, .07);
-  --shadow-card-hover: 0 12px 26px rgba(76, 29, 149, .16), 0 3px 6px rgba(76, 29, 149, .08);
+  --shadow-card: 0 12px 26px rgba(76, 29, 149, .16), 0 4px 8px rgba(76, 29, 149, .10);
+  --shadow-card-hover: 0 16px 30px rgba(76, 29, 149, .21), 0 5px 10px rgba(76, 29, 149, .12);
   --shadow-panel: 0 10px 24px rgba(76, 29, 149, .10);
   --shadow-join: 0 8px 18px rgba(76, 29, 149, .09);
   --shadow-toast: 0 14px 32px rgba(76, 29, 149, .18);
@@ -133,8 +133,8 @@
   --port-arc: #C77DFF;
   --port-spark: rgba(233, 199, 255, .5);
   --shadow-ctl: 0 8px 18px rgba(0, 0, 0, .38);
-  --shadow-card: 0 10px 24px rgba(0, 0, 0, .5), 0 2px 6px rgba(0, 0, 0, .35);
-  --shadow-card-hover: 0 16px 32px rgba(0, 0, 0, .6), 0 3px 10px rgba(0, 0, 0, .4);
+  --shadow-card: 0 14px 30px rgba(0, 0, 0, .58), 0 4px 8px rgba(0, 0, 0, .4);
+  --shadow-card-hover: 0 18px 32px rgba(0, 0, 0, .66), 0 5px 12px rgba(0, 0, 0, .45);
   --shadow-panel: 0 12px 28px rgba(0, 0, 0, .42);
   --shadow-join: 0 10px 22px rgba(0, 0, 0, .38);
   --shadow-toast: 0 16px 36px rgba(0, 0, 0, .55);
@@ -1118,6 +1118,24 @@ h1.brand { text-shadow: 0 0 28px var(--port-halo); }
 .achBar span { background: linear-gradient(90deg, var(--portal-3), var(--portal-1)); box-shadow: 0 0 12px var(--portal-2-soft); }
 .achCard.on .achBar span { background: linear-gradient(90deg, var(--portal-2), var(--portal-1)); }
 
+/* Достижения появляются по очереди: карточки приподнимаются и проявляются.
+   backwards — чтобы до старта держалась «нулевая» поза, а после конца
+   карточка вернулась к своей обычной прозрачности (.62 у закрытых) */
+@keyframes achIn {
+  from { opacity: 0; transform: translateY(16px) scale(.94); }
+}
+.achGrid.reveal .achCard {
+  animation: achIn .52s var(--emph) backwards;
+  animation-delay: calc(var(--i, 0) * 38ms);
+}
+/* только что открытая награда вспыхивает на месте */
+@keyframes achPop {
+  0% { transform: scale(.82); opacity: .4; }
+  55% { transform: scale(1.06); opacity: 1; }
+  100% { transform: scale(1); }
+}
+.achCard.fresh { animation: achPop .72s var(--spring); }
+
 /* Рейтинг и мелочи */
 .prow { border-top: 1px solid var(--port-line); }
 .chip {
@@ -1166,6 +1184,7 @@ h1.brand { text-shadow: 0 0 28px var(--port-halo); }
 /* Доступность: без анимаций для тех, кому они мешают */
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; scroll-behavior: auto !important; }
+  .achGrid.reveal .achCard, .achCard.fresh { animation-delay: 0ms !important; opacity: 1; }
 }
 </style>
 </head>
@@ -2607,6 +2626,7 @@ function escapeHtml(s) {
 // ---- Витрина достижений ----
 let achSeen = null;          // id уже показанных наград: старым не хвастаемся
 let achToastTimer = null;
+let achRevealTimer = null;   // гасит класс появления, чтобы он не срабатывал при каждом обновлении
 let authed = false;
 
 function daysWord(n) {
@@ -2629,6 +2649,18 @@ function toastShow(text, ico) {
   achToastTimer = setTimeout(() => el.classList.remove('show'), 4200);
 }
 
+// витрина открылась — карточки проявляются по очереди (38 мс между соседними)
+function playAchReveal() {
+  const grid = $('achGrid');
+  if (!grid || !grid.querySelector('.achCard')) return;   // награды ещё грузятся
+  grid.classList.remove('reveal');
+  void grid.offsetWidth;                                  // перезапуск анимации
+  grid.classList.add('reveal');
+  clearTimeout(achRevealTimer);
+  achRevealTimer = setTimeout(() => grid.classList.remove('reveal'),
+    38 * grid.children.length + 700);
+}
+
 function renderAchievements(data) {
   if (!data) return;
   const stats = data.stats || {};
@@ -2641,8 +2673,14 @@ function renderAchievements(data) {
     '<div class="achStat"><b>' + days + '</b><span>всего ' + daysWord(days) + '</span></div>' +
     '<div class="achStat"><b>' + (Number(stats.wins) || 0) + '</b><span>побед</span></div>';
 
-  $('achGrid').innerHTML = list.map(a =>
-    '<div class="achCard' + (a.unlocked ? ' on' : '') + '" title="' + escapeHtml(a.desc || '') + '">' +
+  // только что открытые награды подсвечиваем вспышкой, старые просто перерисовываем
+  const unlockedIds = list.filter(a => a.unlocked).map(a => a.id);
+  const freshIds = achSeen ? list.filter(a => a.unlocked && !achSeen.includes(a.id)).map(a => a.id) : [];
+  const firstPaint = achSeen === null;
+
+  $('achGrid').innerHTML = list.map((a, i) =>
+    '<div class="achCard' + (a.unlocked ? ' on' : '') + (freshIds.includes(a.id) ? ' fresh' : '') +
+    '" style="--i:' + i + '" title="' + escapeHtml(a.desc || '') + '">' +
     (a.unlocked ? '<span class="achMark">✓</span>' : '') +
     '<span class="achIcon">' + (a.icon || '') + '</span>' +
     '<span class="achTitle">' + escapeHtml(a.title || '') + '</span>' +
@@ -2651,10 +2689,10 @@ function renderAchievements(data) {
     '<span class="achBar"><span style="width:' + Math.round((a.progress || 0) * 100) + '%"></span></span>' +
     '</div>').join('');
 
+  if (firstPaint && tab === 'ach') playAchReveal();   // вкладку открыли раньше, чем пришли награды
   syncTabHeight();   // витрина могла стать выше
 
   // о новых наградах сообщаем плашкой и звуком, уже полученные — молча
-  const unlockedIds = list.filter(a => a.unlocked).map(a => a.id);
   if (achSeen) {
     const fresh = list.filter(a => a.unlocked && !achSeen.includes(a.id));
     if (fresh.length && tab !== 'ach') $('achDot').classList.remove('hidden');
@@ -2795,6 +2833,7 @@ function activateTab(name, opts) {
   if (name === 'ach') {
     $('achDot').classList.add('hidden');   // награды уже видели
     if (authed) send({ type: 'achievements' });   // серия могла смениться
+    setTimeout(playAchReveal, 120);        // лента доедет — карточки проявятся
   }
   if (name === 'stats' && moved) loadStats();     // свежие цифры
 }

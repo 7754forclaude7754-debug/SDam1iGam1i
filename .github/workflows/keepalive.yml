@@ -1,0 +1,42 @@
+name: Keep-alive
+
+# Render усыпляет бесплатный сервис после 15 минут без входящих запросов,
+# и первый заход после паузы ждёт холодного старта 30–60 с. Этот воркфлоу
+# пингует /healthz каждые 5 минут в активные часы: 07:00–23:55 по Москве
+# (04:00–20:55 UTC). Ночью сервис спит и не расходует часы инстанса.
+#
+# Адрес берётся из переменной репозитория APP_URL (Settings → Secrets and
+# variables → Actions → Variables). Если она не задана — используется адрес
+# из server.js.
+
+on:
+  schedule:
+    - cron: '*/5 4-20 * * *'
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: keepalive
+  cancel-in-progress: false
+
+jobs:
+  ping:
+    name: Пинг /healthz
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - name: Разбудить приложение
+        env:
+          APP_URL: ${{ vars.APP_URL || 'https://sdam1igam1i.onrender.com' }}
+        run: |
+          set -u
+          url="${APP_URL%/}/healthz"
+          err=$(mktemp)
+          # 90 с: холодный старт Render занимает до минуты, поэтому ждём дольше обычного
+          if code=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 90 --retry 1 --retry-delay 10 "$url" 2>"$err"); then
+            echo "$url → $code"
+          else
+            # не роняем сборку: пингер не должен заваливать историю Actions красным
+            echo "::warning::не удалось достучаться до $url: $(tr '\n' ' ' < "$err")"
+          fi

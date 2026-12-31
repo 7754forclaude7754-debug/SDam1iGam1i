@@ -1208,6 +1208,51 @@ h1.brand { text-shadow: 0 0 28px var(--port-halo); }
 
 @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
 /* Доступность: без анимаций для тех, кому они мешают */
+/* ==================== ПРОФИЛЬ, ЦЕЛЬ ДНЯ, СЕЗОН (1.50–1.52) ====================
+   Те же капсулы и стекло, что у карточек игр: ничего нового игроку учить не надо. */
+.achDaily {
+  display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+  margin: 0 0 14px; padding: 12px 14px; border-radius: 18px;
+  background: linear-gradient(180deg, var(--port-glass), rgba(255, 255, 255, 0) 70%), var(--surface-high);
+  box-shadow: inset 0 0 0 1px var(--port-line), var(--shadow-card);
+  font-size: 13.5px; color: var(--on-surface);
+}
+.achDaily:empty { display: none; }
+.achDaily .dTitle { font-weight: 700; }
+.achDaily .dBar { flex: 1 1 96px; min-width: 96px; height: 6px; border-radius: 999px; background: var(--port-line); overflow: hidden; }
+.achDaily .dBar > span { display: block; height: 100%; border-radius: 999px; background: linear-gradient(90deg, var(--portal-2), var(--portal-3)); transition: width .45s var(--emph); }
+.achDaily .dCount { color: var(--on-surface-variant); }
+.achDaily.done .dTitle { color: var(--portal-2); }
+
+.season {
+  margin: 0 0 14px; padding: 14px 16px; border-radius: 22px;
+  background: linear-gradient(180deg, var(--port-glass), rgba(255, 255, 255, 0) 70%), var(--surface-high);
+  box-shadow: inset 0 0 0 1px var(--port-line), var(--shadow-card);
+}
+.season:empty { display: none; }
+.seasonHead { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; margin-bottom: 8px; }
+.seasonHead b { font-size: 15px; }
+.seasonHead span { font-size: 12.5px; color: var(--on-surface-variant); }
+.seasonRow { display: flex; align-items: center; gap: 10px; padding: 6px 0; font-size: 14px; }
+.seasonRow .rank { width: 20px; text-align: center; color: var(--on-surface-variant); font-size: 12.5px; }
+.seasonRow .nm { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.seasonRow b { color: var(--portal-2); }
+
+.profCards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.profStat { padding: 14px 16px; border-radius: 20px; background: var(--surface-high); box-shadow: inset 0 0 0 1px var(--port-line), var(--shadow-card); }
+.profStat b { display: block; font-size: 22px; line-height: 1.15; }
+.profStat span { font-size: 12.5px; color: var(--on-surface-variant); }
+.profH { margin: 18px 0 8px; font-size: 12px; text-transform: uppercase; letter-spacing: .12em; color: var(--on-surface-variant); font-weight: 700; }
+.profRow { display: flex; align-items: center; gap: 10px; padding: 9px 0; font-size: 13.5px; border-bottom: 1px solid var(--port-line); }
+.profRow:last-child { border-bottom: none; }
+.profNums { flex: 1; color: var(--on-surface-variant); }
+.profPct { color: var(--portal-2); font-weight: 700; }
+.profRow .outcome { padding: 3px 10px; border-radius: 999px; font-size: 12px; }
+.profRow .outcome.win { background: var(--portal-2-soft); color: var(--portal-2); }
+.profRow .outcome.loss { background: var(--port-line); color: var(--on-surface-variant); }
+.profRow .outcome.draw { background: var(--portal-4-soft); color: var(--on-surface-variant); }
+.profRow .when { margin-left: auto; font-size: 12.5px; color: var(--on-surface-variant); }
+
 /* ==================== СВОЙ ХАРАКТЕР У КАЖДОЙ ИГРЫ (1.49) ====================
    Вихрь карточки крутится с разной скоростью: живая змейка и башни — быстрее,
    спокойная монополия и шашки — медленнее. Глаз отличает игру по движению,
@@ -1368,6 +1413,12 @@ body[data-tab="stats"] { --port-halo: var(--portal-4-soft); }
       <rect x="3" y="6" width="9" height="13" rx="2"/>
       <path d="M7.5 9.5h1M7.5 12.5h1M7.5 15.5h1"/>
       <path d="M14.5 5.5l4.6 1.2a2 2 0 0 1 1.4 2.4l-2.4 8.6a2 2 0 0 1-2.4 1.4l-1.7-.5"/>
+    </g>
+  </symbol>
+  <symbol id="i-user" viewBox="0 0 24 24">
+    <g fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+      <circle cx="12" cy="8.4" r="3.9"/>
+      <path d="M4.6 20.4c1.1-3.5 3.9-5.4 7.4-5.4s6.3 1.9 7.4 5.4"/>
     </g>
   </symbol>
   <symbol id="i-share" viewBox="0 0 24 24">
@@ -1696,6 +1747,7 @@ body[data-tab="stats"] { --port-halo: var(--portal-4-soft); }
     <section class="ach" id="ach">
       <h2>Достижения</h2>
       <div class="achStreak" id="achStreak"></div>
+      <div class="achDaily" id="achDaily"></div>
       <div class="achGrid" id="achGrid"><div class="empty">Загрузка...</div></div>
     </section>
     </div>
@@ -1704,7 +1756,20 @@ body[data-tab="stats"] { --port-halo: var(--portal-4-soft); }
     <div class="tabPanel" id="tab-stats" role="tabpanel" aria-labelledby="tabbtn-stats" aria-hidden="true">
     <section class="stats" id="stats">
       <h2>Рейтинг игроков</h2>
+      <div class="season" id="season"></div>
       <div id="statsBox"><div class="empty">Загрузка...</div></div>
+    </section>
+    </div>
+
+    <!-- Вкладка 4: мой профиль -->
+    <div class="tabPanel" id="tab-profile" role="tabpanel" aria-labelledby="tabbtn-profile" aria-hidden="true">
+    <section class="profile" id="profile">
+      <h2>Мой профиль</h2>
+      <div class="profCards" id="profCards"></div>
+      <h3 class="profH">По играм</h3>
+      <div class="profGames" id="profGames"><div class="empty">Загрузка...</div></div>
+      <h3 class="profH">Последние партии</h3>
+      <div class="profRecent" id="profRecent"></div>
     </section>
     </div>
     </div>
@@ -1880,6 +1945,10 @@ body[data-tab="stats"] { --port-halo: var(--portal-4-soft); }
     <button class="tab" id="tabbtn-stats" role="tab" aria-selected="false" aria-controls="tab-stats" onclick="setTab('stats')">
       <svg class="m3i" aria-hidden="true" focusable="false"><use href="#i-crown"></use></svg>
       <span class="tabLabel">Рейтинг</span>
+    </button>
+    <button class="tab" id="tabbtn-profile" role="tab" aria-selected="false" aria-controls="tab-profile" onclick="setTab('profile')">
+      <svg class="m3i" aria-hidden="true" focusable="false"><use href="#i-user"></use></svg>
+      <span class="tabLabel">Я</span>
     </button>
   </div>
 </nav>
@@ -2858,9 +2927,103 @@ function initAchReveal(reset) {
   setTimeout(revealAchNow, 60);
 }
 
+// ---- Мой профиль ----
+let achStats = null;                 // статистика из достижений: серия, дни, победы
+
+function whenText(ts) {
+  if (!ts) return '';
+  const day = Math.floor(ts / 86400), today = Math.floor(Date.now() / 1000 / 86400);
+  if (day === today) return 'сегодня';
+  if (day === today - 1) return 'вчера';
+  if (day > today - 7) return (today - day) + ' дн. назад';
+  return new Date(ts * 1000).toLocaleDateString('ru-RU', { day: 'numeric', month: 'short' });
+}
+
+const OUTCOME_WORD = { win: 'победа', loss: 'поражение', draw: 'ничья' };
+
+function renderProfile(data) {
+  if (!data) return;
+  const byGame = data.byGame || [];
+  const recent = data.recent || [];
+  const totals = byGame.reduce((acc, g) => {
+    acc.games += g.games; acc.wins += g.wins; acc.losses += g.losses; acc.draws += g.draws;
+    return acc;
+  }, { games: 0, wins: 0, losses: 0, draws: 0 });
+
+  const cards = $('profCards');
+  if (cards) {
+    const streak = achStats ? Number(achStats.streak) || 0 : 0;
+    const days = achStats ? Number(achStats.days) || 0 : 0;
+    const card = (big, small) => '<div class="profStat"><b>' + big + '</b><span>' + small + '</span></div>';
+    cards.innerHTML =
+      card(totals.games, 'партий всего') +
+      card(totals.wins, 'побед') +
+      card(totals.draws, 'ничьих') +
+      card(Number(data.snakeBest) || 0, 'рекорд в змейке') +
+      card(streak, daysWord(streak) + ' подряд') +
+      card(days, 'дней в игре');
+  }
+
+  const gamesBox = $('profGames');
+  if (gamesBox) {
+    gamesBox.innerHTML = byGame.length
+      ? byGame.map(g => {
+          const total = g.games || 1;
+          const pct = Math.round(g.wins / total * 100);
+          return '<div class="profRow">' +
+            '<span class="chip">' + (SHORT[g.game] || g.game) + '</span>' +
+            '<span class="profNums">' + g.games + ' партий · ' + g.wins + ' побед · ' + g.losses + ' поражений · ' + g.draws + ' ничьих</span>' +
+            '<span class="profPct">' + pct + '%</span></div>';
+        }).join('')
+      : '<div class="empty">Пока нет партий — сыграйте первую!</div>';
+  }
+
+  const recentBox = $('profRecent');
+  if (recentBox) {
+    recentBox.innerHTML = recent.length
+      ? recent.map(r => '<div class="profRow recent">' +
+          '<span class="chip">' + (SHORT[r.game] || r.game) + '</span>' +
+          '<span class="outcome ' + r.outcome + '">' + (OUTCOME_WORD[r.outcome] || r.outcome) + '</span>' +
+          '<span class="when">' + whenText(r.at) + '</span></div>').join('')
+      : '<div class="empty">История появится после первой партии.</div>';
+  }
+  syncTabHeight();
+}
+
+function renderDaily(daily) {
+  const el = $('achDaily');
+  if (!el) return;
+  if (!daily || !daily.goal) { el.innerHTML = ''; el.className = 'achDaily'; return; }
+  const pct = Math.max(0, Math.min(100, Math.round(daily.have / daily.goal * 100)));
+  el.className = 'achDaily' + (daily.done ? ' done' : '');
+  el.innerHTML =
+    '<span class="dTitle">' + (daily.done ? '✓ Цель дня выполнена' : 'Цель дня') + '</span>' +
+    '<span class="dBar"><span style="width:' + pct + '%"></span></span>' +
+    '<span class="dCount">' + daily.have + ' из ' + daily.goal + ' побед</span>';
+}
+
+function renderSeason(data) {
+  const box = $('season');
+  if (!box) return;
+  if (!data || !data.season) { box.innerHTML = ''; return; }
+  const s = data.season;
+  const rows = (data.rows || []).filter(r => r.wins > 0).slice(0, 5);
+  const fmt = d => d.toLocaleDateString('ru-RU', { day: 'numeric', month: 'short' });
+  const from = fmt(new Date(s.start * 1000));
+  const to = fmt(new Date((s.end - 1) * 1000));
+  box.innerHTML =
+    '<div class="seasonHead"><b>Сезон ' + s.number + '</b><span>' + from + ' — ' + to + '</span></div>' +
+    (rows.length
+      ? rows.map((r, i) => '<div class="seasonRow"><span class="rank">' + (i + 1) + '</span>' +
+          '<span class="nm">' + escapeHtml(r.name) + '</span><b>' + r.wins + '</b></div>').join('')
+      : '<div class="empty">Неделя только началась — станьте первым в сезоне.</div>');
+}
+
 function renderAchievements(data) {
   if (!data) return;
   const stats = data.stats || {};
+  achStats = stats;
+  renderDaily(data.daily);
   const list = data.list || [];
   const streak = Number(stats.streak) || 0;
   const days = Number(stats.days) || 0;
@@ -2968,7 +3131,7 @@ function toMenu() {
 }
 
 // ---- Вкладки меню: главная с играми, достижения, рейтинг ----
-const TABS = ['games', 'ach', 'stats'];
+const TABS = ['games', 'ach', 'stats', 'profile'];
 const SWIPE_MIN = 8;        // сдвиг в пикселях, ниже которого жест считается нажатием
 const SWIPE_POWER = .32;    // сопротивление, когда тянем за крайнюю вкладку
 let tab = 'games';          // всегда открываемся на играх
@@ -3094,6 +3257,7 @@ function activateTab(name, opts) {
     setTimeout(() => initAchReveal(true), 120);   // лента доедет — витрина проявится
   }
   if (name === 'stats' && moved) loadStats();     // свежие цифры
+  if (name === 'profile' && authed) send({ type: 'profile' });   // своя статистика
 }
 
 function setTab(name) {
@@ -4119,7 +4283,11 @@ window.addEventListener('pointerup', e => {
 
 // ---- Статистика ----
 async function loadStats() {
-  const rows = await (await fetch('/api/stats')).json();
+  const [rows, season] = await Promise.all([
+    fetch('/api/stats').then(r => r.json()).catch(() => []),
+    fetch('/api/season').then(r => r.json()).catch(() => null)
+  ]);
+  renderSeason(season);
   const box = $('statsBox');
   if (!rows.length) {
     box.innerHTML = '<div class="empty">Пока нет партий. Сыграйте первую!</div>';
@@ -4195,6 +4363,8 @@ function handle(m) {
 
   if (m.type === 'achievements') return renderAchievements(m);
 
+  if (m.type === 'profile') return renderProfile(m);
+
   if (m.type === 'room') {
     G = null; sel = null; ckSel = []; flags = new Set(); flagMode = false; arSel = null;
     showGame();
@@ -4215,7 +4385,8 @@ function handle(m) {
       $('mark').textContent = '';
       setStatus('Код комнаты: ' + m.code + '. Отправьте его другу');
     } else {
-      setStatus('Игра началась');
+      const away = (m.seats || []).some(s => !s.bot && s.online === false);
+      setStatus(away ? 'Соперник вышел — ждём, пока вернётся' : 'Игра началась');
     }
     return;
   }

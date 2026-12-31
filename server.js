@@ -48,7 +48,7 @@ const START_TEXT = `Привет! 👋 Добро пожаловать в MEZHDU
 Заходите каждый день: неделя и месяц подряд тоже считаются.
 
 👨‍💻 Автор: @SDam1iG
-📅 Версия: 1.49
+📅 Версия: 1.52
 💬 Есть идея или нашли ошибку? Напишите автору.`;
 
 if (!DATABASE_URL) {
@@ -119,6 +119,13 @@ async function initDb() {
   await pool.query('ALTER TABLE broadcasts ADD COLUMN IF NOT EXISTS scheduled_at BIGINT');
   await pool.query('CREATE INDEX IF NOT EXISTS snake_scores_best ON snake_scores (score DESC)');
 }
+
+// Названия игр для сообщений бота (в интерфейсе свой список)
+const GAME_TITLES = {
+  monopoly: 'Монополия', arena: 'Арена башен', rps: 'Камень-ножницы-бумага', ttt: 'Крестики-нолики',
+  sea: 'Морской бой', uno: 'Уно', domino: 'Домино', snake: 'Змейка-дуэль',
+  chess: 'Шахматы', checkers: 'Шашки', mines: 'Сапёр вдвоём'
+};
 
 // ---- Достижения и серии заходов ----
 // День считаем по Москве: у аудитории один часовой пояс, и «заходил каждый
@@ -383,6 +390,13 @@ const server = http.createServer((req, res) => {
       GROUP BY u.id, u.name, r.game ORDER BY wins DESC LIMIT 100`)
       .then(rows => { res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(rows)); })
       .catch(e => { console.error('stats', e); res.writeHead(500, { 'Content-Type': 'application/json' }); res.end('[]'); });
+  }
+
+  // Сезон: победы за текущую неделю (с понедельника по UTC)
+  if (url.pathname === '/api/season') {
+    return seasonRows()
+      .then(data => { res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' }); res.end(JSON.stringify(data)); })
+      .catch(e => { console.error('season', e); res.writeHead(500, { 'Content-Type': 'application/json' }); res.end('{"rows":[]}'); });
   }
 
   // Рекорды Змейки: лучший результат каждого игрока
@@ -2524,7 +2538,64 @@ async function computeAchievements(userId) {
     winStreak: achWinStreak(resultRows),
     snakeBest: Number((snakeRow && snakeRow.best) || 0)
   };
-  return { stats, list: achEvaluate(stats), day: achDay() };
+  const dayStart = Math.floor(unix() / 86400) * 86400;
+  const wonToday = resultRows.filter(r => r.outcome === 'win' && r.played_at >= dayStart).length;
+  const daily = { goal: DAILY_GOAL, have: wonToday, done: wonToday >= DAILY_GOAL };
+  return { stats, list: achEvaluate(stats), day: achDay(), daily };
+}
+
+// Дневная цель: три победы за сутки. Ничего не храним — считаем по results,
+// поэтому цель «перезагружается» сама в полночь по UTC.
+const DAILY_GOAL = 3;
+
+// Сезон — неделя с понедельника по UTC. Номер считается от первого понедельника
+// 2026 года, чтобы «Сезон 52» был понятным ориентиром, а не случайным числом.
+const SEASON_EPOCH = Date.UTC(2026, 0, 5) / 1000;
+function seasonInfo() {
+  const d = new Date();
+  const shift = (d.getUTCDay() + 6) % 7;                 // понедельник = 0
+  const start = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() - shift) / 1000;
+  return { start, end: start + 7 * 86400, number: Math.max(1, Math.floor((start - SEASON_EPOCH) / 604800) + 1) };
+}
+async function seasonRows() {
+  const season = seasonInfo();
+  const rows = await q(`
+    SELECT u.name AS name, COUNT(*) AS games,
+      SUM(CASE WHEN r.outcome = 'win' THEN 1 ELSE 0 END) AS wins
+    FROM results r JOIN users u ON u.id = r.player_id
+    WHERE r.played_at >= $1
+    GROUP BY u.id, u.name
+    ORDER BY wins DESC, games ASC
+    LIMIT 10`, [season.start]);
+  return { season, rows: rows.map(r => ({ name: r.name, games: +r.games, wins: +r.wins })) };
+}
+
+// Профиль игрока: по каким играм сколько, последние партии, рекорд в змейке
+async function computeProfile(userId) {
+  const [byGame, recent, snake] = await Promise.all([
+    q(`SELECT game, COUNT(*) AS games,
+        SUM(CASE WHEN outcome = 'win' THEN 1 ELSE 0 END) AS wins,
+        SUM(CASE WHEN outcome = 'loss' THEN 1 ELSE 0 END) AS losses,
+        SUM(CASE WHEN outcome = 'draw' THEN 1 ELSE 0 END) AS draws,
+        MAX(played_at) AS last
+      FROM results WHERE player_id = $1
+      GROUP BY game ORDER BY games DESC, game ASC`, [userId]),
+    q('SELECT game, outcome, played_at FROM results WHERE player_id = $1 ORDER BY played_at DESC LIMIT 10', [userId]),
+    one('SELECT MAX(score) AS best FROM snake_scores WHERE player_id = $1', [userId])
+  ]);
+  return {
+    byGame: (byGame || []).map(r => ({
+      game: r.game, games: +r.games, wins: +r.wins, losses: +r.losses, draws: +r.draws, last: +r.last
+    })),
+    recent: (recent || []).map(r => ({ game: r.game, outcome: r.outcome, at: +r.played_at })),
+    snakeBest: Number((snake && snake.best) || 0)
+  };
+}
+
+async function sendProfile(ws, userId) {
+  if (!ws) return;
+  try { send(ws, { type: 'profile', ...(await computeProfile(userId)) }); }
+  catch (e) { console.error('profile', e); }
 }
 
 async function sendAchievements(ws, userId) {
@@ -2615,7 +2686,7 @@ function sendRoomInfo(room) {
   const names = [];
   room.players.forEach(p => { names[p.seat] = p.user.name; });
   const tokens = room.tokens || [];
-  const seats = room.players.map(p => ({ seat: p.seat, name: p.user.name, bot: !!p.bot, token: tokens[p.seat] || null }));
+  const seats = room.players.map(p => ({ seat: p.seat, name: p.user.name, bot: !!p.bot, online: p.bot || !!p.ws, token: tokens[p.seat] || null }));
   for (const p of room.players) {
     if (p.bot) continue;
     send(p.ws, {
@@ -2653,6 +2724,30 @@ function sendState(room) {
       rematchVotes: room.rematch.size,
       needed: humans,
       reason: res && res.reason ? res.reason : null
+    });
+  }
+  notifyTurn(room).catch(e => console.error('notifyTurn', e));
+}
+
+// «Ваш ход»: если игрок сейчас не в приложении, бот пишет ему в личку кнопку
+// с комнатой — партия не теряется, когда мини-апп закрыт. Не чаще раза в минуту.
+const TURN_NOTIFY_MS = 60 * 1000;
+async function notifyTurn(room) {
+  if (!BOT_TOKEN || !room.started || room.over) return;
+  const eng = ENGINES[room.game];
+  if (!eng || !eng.current) return;
+  for (const seat of eng.current(room.state) || []) {
+    const p = room.players.find(x => x.seat === seat);
+    if (!p || p.bot || p.ws) continue;                 // бот или игрок на связи
+    room.notified = room.notified || {};
+    if (Date.now() - (room.notified[seat] || 0) < TURN_NOTIFY_MS) continue;
+    room.notified[seat] = Date.now();
+    const chat = await one('SELECT chat_id FROM chats WHERE user_id = $1 AND blocked = 0', [p.user.id]);
+    if (!chat) continue;
+    await tgApi('sendMessage', {
+      chat_id: chat.chat_id,
+      text: `Ваш ход в игре «${GAME_TITLES[room.game] || room.game}». Комната ${room.code} ждёт вас.`,
+      reply_markup: { inline_keyboard: [[{ text: '🎮 Ваш ход', web_app: { url: appUrlFor(room.code) } }]] }
     });
   }
 }
@@ -2733,6 +2828,8 @@ function startGame(room) {
   room.over = false;
   room.rematch.clear();
   room.started = true;
+  room.startedAt = Date.now();
+  room.notified = {};
   sendRoomInfo(room);
   sendState(room);
   scheduleBot(room);
@@ -2756,6 +2853,17 @@ function leaveRoom(ws) {
     room.state = ENGINES.monopoly.drop(room.state, me.seat);
     const res = ENGINES.monopoly.result(room.state);
     if (res) room.over = true;
+    sendRoomInfo(room);
+    afterChange(room).catch(e => console.error('afterChange', e));
+    return;
+  }
+  // Партия идёт, а в комнате остался живой соперник: стол не разбираем.
+  // Место выходит из игры, но ждёт возвращения — по коду комнаты или по ссылке,
+  // а о своём ходе игроку напомнит бот.
+  if (me && room.started && !room.over && !room.solo && others.some(p => !p.bot && p.ws)) {
+    me.ws = null;
+    me.offlineAt = Date.now();
+    room.rematch.delete(me.seat);
     sendRoomInfo(room);
     afterChange(room).catch(e => console.error('afterChange', e));
     return;
@@ -2827,7 +2935,20 @@ async function handleMessage(ws, raw) {
   }
 
   if (msg.type === 'join_room') {
-    const room = rooms.get(String(msg.code || '').toLowerCase());
+    const joinCode = String(msg.code || '').toLowerCase();
+    const room = rooms.get(joinCode);
+    // возврат в идущую партию: своё место ждёт, если игрок выходил из приложения
+    if (room && room.started && !room.over) {
+      const spot = room.players.find(p => !p.bot && !p.ws && p.user.id === sess.user.id);
+      if (spot) {
+        leaveRoom(ws);
+        spot.ws = ws;
+        spot.offlineAt = 0;
+        sess.roomCode = room.code;
+        sendRoomInfo(room);
+        return sendState(room);
+      }
+    }
     if (!room || room.solo || room.started || room.players.length >= maxSeats(room.game)) {
       return send(ws, { type: 'error', message: 'Комната не найдена или заполнена' });
     }
@@ -2843,6 +2964,7 @@ async function handleMessage(ws, raw) {
   if (msg.type === 'leave') return leaveRoom(ws);
 
   if (msg.type === 'achievements') return sendAchievements(ws, sess.user.id);
+  if (msg.type === 'profile') return sendProfile(ws, sess.user.id);
 
   const room = rooms.get(sess.roomCode);
   if (!room) return send(ws, { type: 'error', message: 'Вы не в комнате' });
@@ -3276,6 +3398,19 @@ wss.on('connection', ws => {
   ws.on('close', () => { leaveRoom(ws); sessions.delete(ws); });
 });
 
+// Столы, брошенные всеми живыми игроками, живут 15 минут и потом убираются
+const ROOM_TTL_MS = 15 * 60 * 1000;
+function sweepRooms() {
+  const now = Date.now();
+  for (const [code, room] of rooms) {
+    if (!room.started || room.over) continue;
+    const humans = room.players.filter(p => !p.bot);
+    if (humans.some(p => p.ws)) continue;                       // кто-то на связи
+    const lastSeen = Math.max(0, ...humans.map(p => p.offlineAt || room.startedAt || 0));
+    if (now - lastSeen > ROOM_TTL_MS) { stopTicker(room); rooms.delete(code); }
+  }
+}
+
 async function runScheduled() {
   const due = await q("SELECT id, text, with_button FROM broadcasts WHERE status = 'scheduled' AND scheduled_at <= $1", [unix()]);
   for (const b of due) {
@@ -3287,7 +3422,10 @@ async function runScheduled() {
 
 initDb()
   .then(() => {
-    setInterval(() => runScheduled().catch(e => console.error('scheduler', e)), 30000);
+    setInterval(() => {
+      sweepRooms();
+      runScheduled().catch(e => console.error('scheduler', e));
+    }, 30000);
     server.listen(PORT, () => {
       console.log(`Server on port ${PORT}`);
       if (BOT_TOKEN) {

@@ -68,7 +68,7 @@
   --portal-2: #8B2FD6; --portal-2-soft: rgba(139, 47, 214, .16);
   --portal-3: #4C1D95; --portal-3-soft: rgba(76, 29, 149, .16);
   --portal-4: #7E22CE; --portal-4-soft: rgba(126, 34, 206, .16);
-  --thumb-a: #6D28D9; --thumb-b: #8B2FD6; --thumb-ink: #FFFFFF;
+  --thumb-a: #CBA9FF; --thumb-b: #E7D3FF; --thumb-ink: #2E0B4A;
   --btn-a: #5B21B6; --btn-b: #6D28D9; --btn-c: #7E22CE;
   --port-line: rgba(76, 29, 149, .18);
   --port-glass: rgba(255, 255, 255, .74);
@@ -114,7 +114,7 @@
   --portal-2: #C77DFF; --portal-2-soft: rgba(199, 125, 255, .22);
   --portal-3: #A855F7; --portal-3-soft: rgba(168, 85, 247, .20);
   --portal-4: #8B2FD6; --portal-4-soft: rgba(139, 47, 214, .22);
-  --thumb-a: #C77DFF; --thumb-b: #E9C7FF; --thumb-ink: #1A0329;
+  --thumb-a: #C77DFF; --thumb-b: #EBD5FF; --thumb-ink: #22063A;
   --btn-a: #C77DFF; --btn-b: #E9C7FF; --btn-c: #D8A0FF;
   --port-line: rgba(199, 125, 255, .22);
   --port-glass: rgba(255, 255, 255, .05);
@@ -925,7 +925,7 @@ h1.brand { text-shadow: 0 0 28px var(--port-halo); }
 .levelSeg { background: var(--port-glass); box-shadow: inset 0 0 0 1px var(--port-line); }
 .levelThumb {
   background: linear-gradient(135deg, var(--thumb-a), var(--thumb-b));
-  box-shadow: inset 0 0 0 1.5px var(--portal-1-soft), 0 0 20px var(--portal-1-soft);
+  box-shadow: inset 0 0 0 1.5px var(--portal-2), 0 0 20px var(--portal-2-soft);
 }
 .levelBtn.on, .levelBtn.near { color: var(--thumb-ink); }
 
@@ -954,7 +954,7 @@ h1.brand { text-shadow: 0 0 28px var(--port-halo); }
   opacity: .5;
   -webkit-mask-image: radial-gradient(circle at 50% 50%, #000 0 56%, transparent 74%);
   mask-image: radial-gradient(circle at 50% 50%, #000 0 56%, transparent 74%);
-  animation: portalTurn 64s linear infinite reverse;
+  animation: portalTurn 80s linear infinite reverse;
 }
 #menu .gcard .ghead, #menu .gcard .gactions { position: relative; z-index: 1; }
 #menu .gcard.mines, #menu .gcard.ttt, #menu .gcard.chess {
@@ -981,22 +981,34 @@ h1.brand { text-shadow: 0 0 28px var(--port-halo); }
   content: ''; position: absolute; inset: 0; border-radius: 50%;
   background: var(--portal-img) center / cover no-repeat;
   box-shadow: inset 0 0 14px rgba(0, 0, 0, .5);
-  animation: portalTurn 26s linear infinite;
+  animation: portalTurn 40s linear infinite;
 }
 #menu .gframe::after {
   content: ''; position: absolute; inset: -7px; border-radius: 50%; pointer-events: none;
   background: radial-gradient(circle, var(--port-soft) 0 40%, transparent 70%);
   animation: portalBreath 6s ease-in-out infinite;
 }
-/* плитка внутри портала: лёгкая вуаль, чтобы иконка читалась поверх вихря */
-#menu .gicon {
-  position: relative; z-index: 1;
-  width: 34px; height: 34px; flex: 0 0 34px; border-radius: 50%;
-  background: radial-gradient(circle at 50% 40%, rgba(9, 2, 16, .42), rgba(5, 1, 10, .62) 76%);
-  color: var(--portal-1); filter: none;
-  box-shadow: inset 0 0 0 1px rgba(233, 199, 255, .18);
+/* ядро портала — отдельный круглый слой: у плитки остаётся только иконка,
+   поэтому clip-path от морфинга формы больше не вырезает тёмный квадрат */
+#menu .gcore {
+  position: absolute; inset: 0; margin: auto; z-index: 1;
+  width: 34px; height: 34px; border-radius: 50%;
+  background: radial-gradient(circle at 50% 34%, rgba(24, 7, 40, .58), rgba(5, 1, 10, .8) 78%);
+  box-shadow: inset 0 0 0 1px rgba(233, 199, 255, .16);
+  pointer-events: none;
 }
-#menu .gcard .gicon .m3i { width: 21px; height: 21px; filter: drop-shadow(0 0 8px rgba(233, 199, 255, .85)); }
+/* плитка прозрачная и больше иконки: clip-path от морфинга формы остаётся,
+   но режет пустоту — ни квадрата, ни обрезанных краёв у иконки */
+#menu .gicon {
+  position: relative; z-index: 2;
+  width: 46px; height: 46px; flex: 0 0 46px; border-radius: 50%;
+  background: none; box-shadow: none; filter: none;
+  color: #F4E6FF;
+}
+#menu .gcard .gicon .m3i {
+  width: 21px; height: 21px;
+  filter: drop-shadow(0 0 7px rgba(199, 125, 255, .9)) drop-shadow(0 1px 1px rgba(4, 1, 9, .9));
+}
 #menu .gcard .gsub { opacity: .78; }
 @media (hover: hover) {
   #menu .gcard:hover {
@@ -1006,7 +1018,22 @@ h1.brand { text-shadow: 0 0 28px var(--port-halo); }
   }
   #menu .gcard:hover .gframe { box-shadow: 0 0 0 2px var(--port), 0 0 38px var(--port-soft); }
   #menu .gcard:hover .gicon { transform: scale(1.08); }
-  #menu .gcard:hover .gframe::before { animation-duration: 9s; }
+  /* наведение раскручивает вихрь вокруг плитки и портал в углу карточки */
+  #menu .gcard:hover .gframe::before,
+  #menu .gcard:focus-within .gframe::before {
+    animation-duration: 1.6s;
+    will-change: transform;
+  }
+  #menu .gcard:hover::before,
+  #menu .gcard:focus-within::before { animation-duration: 6s; }
+  #menu .gcard:hover .gframe::after,
+  #menu .gcard:focus-within .gframe::after { animation-duration: 2.4s; }
+}
+/* на телефоне наведения нет — вихрь раскручивается от касания */
+@media (hover: none) {
+  #menu .gcard:active .gframe::before { animation-duration: 1.2s; }
+  #menu .gcard:active::before { animation-duration: 5s; }
+  #menu .gcard:active .gframe::after { animation-duration: 1.8s; }
 }
 #menu .gcard:focus-within {
   border-radius: 30px;
@@ -1388,77 +1415,77 @@ h1.brand { text-shadow: 0 0 28px var(--port-halo); }
     </div>
     <div class="games">
       <div class="gcard mines">
-        <div class="ghead"><span class="gframe"><div class="gicon"><svg class="m3i" aria-hidden="true" focusable="false"><use href="#i-bomb"></use></svg></div></span><div><div class="gtitle">Сапёр вдвоём</div><div class="gsub">Открывайте клетки по очереди и не подорвитесь</div></div></div>
+        <div class="ghead"><span class="gframe"><span class="gcore" aria-hidden="true"></span><div class="gicon"><svg class="m3i" aria-hidden="true" focusable="false"><use href="#i-bomb"></use></svg></div></span><div><div class="gtitle">Сапёр вдвоём</div><div class="gsub">Открывайте клетки по очереди и не подорвитесь</div></div></div>
         <div class="gactions">
           <button class="btn tonal" onclick="playBot('mines')">С ботом</button>
           <button class="btn" onclick="createRoom('mines')">С другом</button>
         </div>
       </div>
       <div class="gcard mono">
-        <div class="ghead"><span class="gframe"><div class="gicon"><svg class="m3i" aria-hidden="true" focusable="false"><use href="#i-monopoly"></use></svg></div></span><div><div class="gtitle">Монополия</div><div class="gsub">Скупайте улицы, собирайте аренду, разоряйте всех</div></div></div>
+        <div class="ghead"><span class="gframe"><span class="gcore" aria-hidden="true"></span><div class="gicon"><svg class="m3i" aria-hidden="true" focusable="false"><use href="#i-monopoly"></use></svg></div></span><div><div class="gtitle">Монополия</div><div class="gsub">Скупайте улицы, собирайте аренду, разоряйте всех</div></div></div>
         <div class="gactions">
           <button class="btn tonal" onclick="playBot('monopoly')">С ботом</button>
           <button class="btn" onclick="createRoom('monopoly')">С друзьями</button>
         </div>
       </div>
       <div class="gcard arena">
-        <div class="ghead"><span class="gframe"><div class="gicon"><svg class="m3i" aria-hidden="true" focusable="false"><use href="#i-castle"></use></svg></div></span><div><div class="gtitle">Арена башен</div><div class="gsub">Карты, эликсир и битва за башни</div></div></div>
+        <div class="ghead"><span class="gframe"><span class="gcore" aria-hidden="true"></span><div class="gicon"><svg class="m3i" aria-hidden="true" focusable="false"><use href="#i-castle"></use></svg></div></span><div><div class="gtitle">Арена башен</div><div class="gsub">Карты, эликсир и битва за башни</div></div></div>
         <div class="gactions">
           <button class="btn tonal" onclick="playBot('arena')">С ботом</button>
           <button class="btn" onclick="createRoom('arena')">С другом</button>
         </div>
       </div>
       <div class="gcard rps">
-        <div class="ghead"><span class="gframe"><div class="gicon"><svg class="m3i" aria-hidden="true" focusable="false"><use href="#i-scissors"></use></svg></div></span><div><div class="gtitle">Камень, ножницы, бумага</div><div class="gsub">Быстрая партия</div></div></div>
+        <div class="ghead"><span class="gframe"><span class="gcore" aria-hidden="true"></span><div class="gicon"><svg class="m3i" aria-hidden="true" focusable="false"><use href="#i-scissors"></use></svg></div></span><div><div class="gtitle">Камень, ножницы, бумага</div><div class="gsub">Быстрая партия</div></div></div>
         <div class="gactions">
           <button class="btn tonal" onclick="playBot('rps')">С ботом</button>
           <button class="btn" onclick="createRoom('rps')">С другом</button>
         </div>
       </div>
       <div class="gcard ttt">
-        <div class="ghead"><span class="gframe"><div class="gicon"><svg class="m3i" aria-hidden="true" focusable="false"><use href="#i-ttt"></use></svg></div></span><div><div class="gtitle">Крестики-нолики</div><div class="gsub">Три в ряд на поле 3 на 3</div></div></div>
+        <div class="ghead"><span class="gframe"><span class="gcore" aria-hidden="true"></span><div class="gicon"><svg class="m3i" aria-hidden="true" focusable="false"><use href="#i-ttt"></use></svg></div></span><div><div class="gtitle">Крестики-нолики</div><div class="gsub">Три в ряд на поле 3 на 3</div></div></div>
         <div class="gactions">
           <button class="btn tonal" onclick="playBot('ttt')">С ботом</button>
           <button class="btn" onclick="createRoom('ttt')">С другом</button>
         </div>
       </div>
       <div class="gcard sea">
-        <div class="ghead"><span class="gframe"><div class="gicon"><svg class="m3i" aria-hidden="true" focusable="false"><use href="#i-anchor"></use></svg></div></span><div><div class="gtitle">Морской бой</div><div class="gsub">Расставьте флот и найдите корабли соперника</div></div></div>
+        <div class="ghead"><span class="gframe"><span class="gcore" aria-hidden="true"></span><div class="gicon"><svg class="m3i" aria-hidden="true" focusable="false"><use href="#i-anchor"></use></svg></div></span><div><div class="gtitle">Морской бой</div><div class="gsub">Расставьте флот и найдите корабли соперника</div></div></div>
         <div class="gactions">
           <button class="btn tonal" onclick="playBot('sea')">С ботом</button>
           <button class="btn" onclick="createRoom('sea')">С другом</button>
         </div>
       </div>
       <div class="gcard uno">
-        <div class="ghead"><span class="gframe"><div class="gicon"><svg class="m3i" aria-hidden="true" focusable="false"><use href="#i-cards"></use></svg></div></span><div><div class="gtitle">Уно</div><div class="gsub">Цвета, «+2», «+4» и скрытая рука соперника</div></div></div>
+        <div class="ghead"><span class="gframe"><span class="gcore" aria-hidden="true"></span><div class="gicon"><svg class="m3i" aria-hidden="true" focusable="false"><use href="#i-cards"></use></svg></div></span><div><div class="gtitle">Уно</div><div class="gsub">Цвета, «+2», «+4» и скрытая рука соперника</div></div></div>
         <div class="gactions">
           <button class="btn tonal" onclick="playBot('uno')">С ботом</button>
           <button class="btn" onclick="createRoom('uno')">С другом</button>
         </div>
       </div>
       <div class="gcard domino">
-        <div class="ghead"><span class="gframe"><div class="gicon"><svg class="m3i" aria-hidden="true" focusable="false"><use href="#i-domino"></use></svg></div></span><div><div class="gtitle">Домино</div><div class="gsub">Камни 0–6, базар и «рыба»</div></div></div>
+        <div class="ghead"><span class="gframe"><span class="gcore" aria-hidden="true"></span><div class="gicon"><svg class="m3i" aria-hidden="true" focusable="false"><use href="#i-domino"></use></svg></div></span><div><div class="gtitle">Домино</div><div class="gsub">Камни 0–6, базар и «рыба»</div></div></div>
         <div class="gactions">
           <button class="btn tonal" onclick="playBot('domino')">С ботом</button>
           <button class="btn" onclick="createRoom('domino')">С другом</button>
         </div>
       </div>
       <div class="gcard snake">
-        <div class="ghead"><span class="gframe"><div class="gicon"><svg class="m3i" aria-hidden="true" focusable="false"><use href="#i-snake"></use></svg></div></span><div><div class="gtitle">Змейка-дуэль</div><div class="gsub">Две змейки, яблоки и борьба за место</div></div></div>
+        <div class="ghead"><span class="gframe"><span class="gcore" aria-hidden="true"></span><div class="gicon"><svg class="m3i" aria-hidden="true" focusable="false"><use href="#i-snake"></use></svg></div></span><div><div class="gtitle">Змейка-дуэль</div><div class="gsub">Две змейки, яблоки и борьба за место</div></div></div>
         <div class="gactions">
           <button class="btn tonal" onclick="playBot('snake')">С ботом</button>
           <button class="btn" onclick="createRoom('snake')">С другом</button>
         </div>
       </div>
       <div class="gcard chess">
-        <div class="ghead"><span class="gframe"><div class="gicon"><svg class="m3i" aria-hidden="true" focusable="false"><use href="#i-pawn"></use></svg></div></span><div><div class="gtitle">Шахматы</div><div class="gsub">Классика, рокировка, превращение пешки</div></div></div>
+        <div class="ghead"><span class="gframe"><span class="gcore" aria-hidden="true"></span><div class="gicon"><svg class="m3i" aria-hidden="true" focusable="false"><use href="#i-pawn"></use></svg></div></span><div><div class="gtitle">Шахматы</div><div class="gsub">Классика, рокировка, превращение пешки</div></div></div>
         <div class="gactions">
           <button class="btn tonal" onclick="playBot('chess')">С ботом</button>
           <button class="btn" onclick="createRoom('chess')">С другом</button>
         </div>
       </div>
       <div class="gcard checkers">
-        <div class="ghead"><span class="gframe"><div class="gicon"><svg class="m3i" aria-hidden="true" focusable="false"><use href="#i-checkers"></use></svg></div></span><div><div class="gtitle">Шашки</div><div class="gsub">Обязательный бой, дамки</div></div></div>
+        <div class="ghead"><span class="gframe"><span class="gcore" aria-hidden="true"></span><div class="gicon"><svg class="m3i" aria-hidden="true" focusable="false"><use href="#i-checkers"></use></svg></div></span><div><div class="gtitle">Шашки</div><div class="gsub">Обязательный бой, дамки</div></div></div>
         <div class="gactions">
           <button class="btn tonal" onclick="playBot('checkers')">С ботом</button>
           <button class="btn" onclick="createRoom('checkers')">С другом</button>

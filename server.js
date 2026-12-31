@@ -44,7 +44,7 @@ const START_TEXT = `Привет! 👋 Добро пожаловать в MEZHDU
 Заходите каждый день: неделя и месяц подряд тоже считаются.
 
 👨‍💻 Автор: @SDam1iG
-📅 Версия: 1.47
+📅 Версия: 1.48
 💬 Есть идея или нашли ошибку? Напишите автору.`;
 
 if (!DATABASE_URL) {
@@ -304,6 +304,13 @@ function verifyInitData(initData) {
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'application/javascript', '.css': 'text/css' };
 const server = http.createServer((req, res) => {
   const url = new URL(req.url, 'http://x');
+
+  // healthz: крошечный ответ для пингеров, которые не дают Render уснуть.
+  // Ни базы, ни статики — поэтому пинг не нагружает ни Postgres, ни логи.
+  if (url.pathname === '/healthz') {
+    res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+    return res.end(req.method === 'HEAD' ? undefined : JSON.stringify({ ok: true, uptime: Math.round(process.uptime()) }));
+  }
 
   if (url.pathname === '/api/stats') {
     return q(`

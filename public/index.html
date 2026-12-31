@@ -1208,6 +1208,29 @@ h1.brand { text-shadow: 0 0 28px var(--port-halo); }
 
 @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
 /* Доступность: без анимаций для тех, кому они мешают */
+/* ==================== СВОЙ ХАРАКТЕР У КАЖДОЙ ИГРЫ (1.49) ====================
+   Вихрь карточки крутится с разной скоростью: живая змейка и башни — быстрее,
+   спокойная монополия и шашки — медленнее. Глаз отличает игру по движению,
+   ещё до того как прочитал название. */
+#menu .gcard.mono::before { animation-duration: 96s; }
+#menu .gcard.checkers::before { animation-duration: 88s; }
+#menu .gcard.domino::before { animation-duration: 84s; }
+#menu .gcard.chess::before { animation-duration: 76s; }
+#menu .gcard.sea::before { animation-duration: 72s; }
+#menu .gcard.mines::before { animation-duration: 68s; }
+#menu .gcard.uno::before { animation-duration: 64s; }
+#menu .gcard.arena::before { animation-duration: 58s; }
+#menu .gcard.snake::before { animation-duration: 52s; }
+#menu .gcard.rps::before { animation-duration: 48s; }
+#menu .gcard.ttt::before { animation-duration: 44s; }
+
+/* Свой цвет вихря на раздел: игры — лавандовый портал, достижения — аметист,
+   рейтинг — индиго. Меняется только вихрь и его ореол, текст и карточки нет. */
+body[data-tab="ach"] .portalRing { filter: hue-rotate(-24deg) saturate(1.18); }
+body[data-tab="stats"] .portalRing { filter: hue-rotate(28deg) saturate(1.12); }
+body[data-tab="ach"] { --port-halo: var(--portal-3-soft); }
+body[data-tab="stats"] { --port-halo: var(--portal-4-soft); }
+
 /* ==================== ЗАГРУЗОЧНЫЙ ЭКРАН (1.47) ====================
    Первое, что видит игрок, — открывающийся портал: тот же вихрь, что в шапке,
    только крупнее и на всю площадь. Экран уходит, когда сервер подтвердил вход,
@@ -1345,6 +1368,13 @@ h1.brand { text-shadow: 0 0 28px var(--port-halo); }
       <rect x="3" y="6" width="9" height="13" rx="2"/>
       <path d="M7.5 9.5h1M7.5 12.5h1M7.5 15.5h1"/>
       <path d="M14.5 5.5l4.6 1.2a2 2 0 0 1 1.4 2.4l-2.4 8.6a2 2 0 0 1-2.4 1.4l-1.7-.5"/>
+    </g>
+  </symbol>
+  <symbol id="i-share" viewBox="0 0 24 24">
+    <g fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M9.6 14.4 14.4 9.6"/>
+      <path d="M12.7 7.1l1.7-1.7a3.4 3.4 0 0 1 4.8 4.8l-1.7 1.7"/>
+      <path d="M11.3 16.9l-1.7 1.7a3.4 3.4 0 0 1-4.8-4.8l1.7-1.7"/>
     </g>
   </symbol>
   <symbol id="i-anchor" viewBox="0 0 24 24">
@@ -1690,6 +1720,7 @@ h1.brand { text-shadow: 0 0 28px var(--port-halo); }
       <div class="stagebar">
         <button class="btn tonal small" onclick="toggleRules()">Правила и управление</button>
         <button class="btn tonal small hidden" id="flagBtn" onclick="toggleFlagMode()"><svg class="m3i" aria-hidden="true" focusable="false"><use href="#i-flag"></use></svg> Метки: выкл</button>
+        <button class="btn tonal small hidden" id="inviteBtn" onclick="inviteFriend()"><svg class="m3i" aria-hidden="true" focusable="false"><use href="#i-share"></use></svg> Позвать друга</button>
       </div>
       <div class="rules hidden" id="rules"></div>
 
@@ -2889,6 +2920,44 @@ function playBot(game) {
   send({ type: 'play_bot', game, level: botLevel });
 }
 function joinRoom() { send({ type: 'join_room', code: $('code').value.trim() }); }
+// ---- Приглашение друга ссылкой ----
+let inviteInfo = null;          // { code, url } из сообщения о комнате
+// приложение могли открыть по ссылке-приглашению: ?room=КОД
+const linkedRoom = (() => {
+  try {
+    const raw = new URLSearchParams(location.search).get('room') || '';
+    return /^[A-Z0-9]{3,8}$/i.test(raw.trim()) ? raw.trim().toUpperCase() : '';
+  } catch (e) { return ''; }
+})();
+let linkedUsed = false;
+function clearLinkedRoom() {
+  linkedUsed = true;
+  try { history.replaceState(null, '', location.pathname + location.hash); } catch (e) {}
+}
+function inviteFriend() {
+  const code = inviteInfo && inviteInfo.code;
+  if (!code) return;
+  const link = (inviteInfo && inviteInfo.url) || '';
+  const text = 'Играем в «Междуходье»? Комната ' + code;
+  // ссылку отдаём в системный «Поделиться» Telegram: друг откроет бота и сразу попадёт в комнату
+  if (link && tg && tg.openTelegramLink) {
+    try {
+      tg.openTelegramLink('https://t.me/share/url?url=' + encodeURIComponent(link) + '&text=' + encodeURIComponent(text));
+      return;
+    } catch (e) {}
+  }
+  // без ссылки (режим разработки) остаётся скопировать код
+  const done = () => toastShow('Код комнаты ' + code + ' скопирован', '📋');
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(code).then(done).catch(done);
+  } else done();
+}
+function paintInvite(room) {
+  const btn = $('inviteBtn');
+  if (!btn) return;
+  const show = !!(room && room.waiting && room.invite);
+  btn.classList.toggle('hidden', !show);
+}
 function move(m) { send({ type: 'move', move: m }); }
 function rematch() { send({ type: 'rematch' }); $('ovText').textContent = 'Ждём соперника...'; }
 function toMenu() {
@@ -2998,6 +3067,8 @@ function paintNear(i) {
 
 function applyTab(animate) {
   if (animate === undefined) animate = true;
+  // у каждого раздела свой оттенок вихря (см. body[data-tab] в стилях)
+  if (document.body) document.body.dataset.tab = tab;
   tabIndex = TABS.indexOf(tab);
   paintTabs();
   setTrack(tabIndex, animate);
@@ -4117,6 +4188,8 @@ function handle(m) {
     loadStats();
     renderAchievements(m.achievements);
     hideSplash();
+    // открыли по ссылке-приглашению — сразу в комнату, без ввода кода
+    if (linkedRoom && !linkedUsed) { clearLinkedRoom(); send({ type: 'join_room', code: linkedRoom }); }
     return;
   }
 
@@ -4127,6 +4200,8 @@ function handle(m) {
     showGame();
     $('gameTitle').textContent = GAMES[m.game];
     hideOverlay();
+    inviteInfo = m.invite || null;
+    paintInvite(m);
     if ((m.max || 2) > 2) {
       // многоместные игры (монополия до четырёх, уно до трёх): лобби и старт хозяина
       renderMonoLobby(m);
@@ -4151,6 +4226,7 @@ function handle(m) {
     playSounds(prev, m);
     if (!m.myTurn) { sel = null; ckSel = []; arSel = null; }
     showGame();
+    paintInvite(null);          // партия пошла — звать некого
     renderGame();
     setStatus(statusFor(m));
     return;

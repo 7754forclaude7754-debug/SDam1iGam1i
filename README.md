@@ -4,7 +4,7 @@ Telegram Mini App с одиннадцатью играми на двоих ил�
 достижения, рейтинг игроков и админ-панель. Вся серверная часть — один процесс
 Node.js и одна база PostgreSQL, фронтенд — по одному HTML-файлу без сборки.
 
-Бот в Telegram: **[@SDam1iGam1i_bot](https://t.me/SDam1iGam1i_bot)** → `/start` → кнопка «🎮 Играть».
+Бот в Telegram: **[@mezhduhodie_bot](https://t.me/mezhduhodie_bot)** → `/start` → кнопка «🎮 Играть».
 Текущую версию приложения показывает `/start` в боте (`START_TEXT` в `server.js`).
 
 ## Возможности
@@ -82,6 +82,8 @@ npm start
 3. Переменные окружения — по таблице выше. Переименовали сервис в Render — обновите `APP_URL`.
 
 ## Бот в Telegram
+
+Актуальный бот — [@mezhduhodie_bot](https://t.me/mezhduhodie_bot).
 
 - `/setname` — имя (MEZHDUHODIE), `/setabouttext` и `/setdescription` — описание, `/setuserpic` — аватар, `/setcommands` — список команд.
 - **Menu Button** в настройках бота (или `setChatMenuButton`) — URL приложения, тот же `APP_URL`.

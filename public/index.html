@@ -1310,11 +1310,25 @@ body[data-tab="stats"] { --port-halo: var(--portal-4-soft); }
   background: radial-gradient(circle at 50% 30%, rgba(28, 9, 46, .88), rgba(6, 1, 12, .93));
   box-shadow: inset 0 0 0 1px rgba(233, 199, 255, .3), 0 0 14px var(--portal-2-soft);
   transform: rotate(var(--a, 0deg)) translateY(-56px) rotate(calc(-1 * var(--a, 0deg)));
-  animation: splashFigIn .45s ease-out backwards;
-  animation-delay: calc(var(--i, 0) * 100ms);
+  /* Телепортация: фигура по очереди проваливается в воронку и возвращается.
+     Анимируем scale/opacity, а не transform, — иначе съедет место на орбите.
+     Пять фигур со сдвигом 1.5 с: в каждый момент ныряет ровно одна. */
+  animation: splashTeleport 7.5s ease-in-out infinite;
+  animation-delay: calc(var(--i, 0) * 1.5s);
 }
-.splashFig svg { width: 18px; height: 18px; animation: portalTurn 14s linear infinite reverse; }
+.splashFig svg {
+  width: 18px; height: 18px;
+  animation: portalTurn 14s linear infinite reverse, splashFigIn .5s ease-out backwards;
+  animation-delay: 0s, calc(var(--i, 0) * 110ms);
+}
 @keyframes splashFigIn { from { opacity: 0; } to { opacity: 1; } }
+@keyframes splashTeleport {
+  0%, 6%    { scale: 1; opacity: 1; }
+  14%       { scale: .16; opacity: 0; }    /* провалилась в портал */
+  22%       { scale: .16; opacity: 0; }    /* её нет */
+  30%       { scale: 1.14; opacity: 1; }   /* вынырнула обратно, чуть крупнее */
+  38%, 100% { scale: 1; opacity: 1; }
+}
 /* ядро воронки дышит: видно, что приложение живое, а не зависло */
 .splashVortex::after {
   content: ''; position: absolute; inset: 0; margin: auto;

@@ -954,7 +954,7 @@ h1.brand { text-shadow: 0 0 28px var(--port-halo); }
   opacity: .5;
   -webkit-mask-image: radial-gradient(circle at 50% 50%, #000 0 56%, transparent 74%);
   mask-image: radial-gradient(circle at 50% 50%, #000 0 56%, transparent 74%);
-  animation: portalTurn 64s linear infinite reverse;
+  animation: portalTurn 80s linear infinite reverse;
 }
 #menu .gcard .ghead, #menu .gcard .gactions { position: relative; z-index: 1; }
 #menu .gcard.mines, #menu .gcard.ttt, #menu .gcard.chess {
@@ -981,7 +981,7 @@ h1.brand { text-shadow: 0 0 28px var(--port-halo); }
   content: ''; position: absolute; inset: 0; border-radius: 50%;
   background: var(--portal-img) center / cover no-repeat;
   box-shadow: inset 0 0 14px rgba(0, 0, 0, .5);
-  animation: portalTurn 26s linear infinite;
+  animation: portalTurn 40s linear infinite;
 }
 #menu .gframe::after {
   content: ''; position: absolute; inset: -7px; border-radius: 50%; pointer-events: none;
@@ -1006,7 +1006,22 @@ h1.brand { text-shadow: 0 0 28px var(--port-halo); }
   }
   #menu .gcard:hover .gframe { box-shadow: 0 0 0 2px var(--port), 0 0 38px var(--port-soft); }
   #menu .gcard:hover .gicon { transform: scale(1.08); }
-  #menu .gcard:hover .gframe::before { animation-duration: 9s; }
+  /* наведение раскручивает вихрь вокруг плитки и портал в углу карточки */
+  #menu .gcard:hover .gframe::before,
+  #menu .gcard:focus-within .gframe::before {
+    animation-duration: 1.6s;
+    will-change: transform;
+  }
+  #menu .gcard:hover::before,
+  #menu .gcard:focus-within::before { animation-duration: 6s; }
+  #menu .gcard:hover .gframe::after,
+  #menu .gcard:focus-within .gframe::after { animation-duration: 2.4s; }
+}
+/* на телефоне наведения нет — вихрь раскручивается от касания */
+@media (hover: none) {
+  #menu .gcard:active .gframe::before { animation-duration: 1.2s; }
+  #menu .gcard:active::before { animation-duration: 5s; }
+  #menu .gcard:active .gframe::after { animation-duration: 1.8s; }
 }
 #menu .gcard:focus-within {
   border-radius: 30px;

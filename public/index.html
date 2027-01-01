@@ -766,7 +766,7 @@ body { padding-bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom, 0px));
    из портала, открывшегося на клетке-цели. Место фигуры на доске анимация
    не трогает: двигаются только слои поверх доски. */
 #gridArea { position: relative; perspective: 900px; }
-#gridArea > .grid { transform-style: preserve-3d; transition: transform .5s cubic-bezier(.2, .7, .3, 1); }
+#gridArea > .grid { transition: transform .5s cubic-bezier(.2, .7, .3, 1); }
 body.dragBoard #gridArea > .grid.t8 {
   transform: translate3d(var(--tx, 0px), var(--ty, 0px), 0)
              rotateX(var(--bx, 0deg)) rotateY(var(--by, 0deg)) scale(1.035);
@@ -792,7 +792,11 @@ body.dragBoard .ghost {
 
 /* слой поверх доски: в нём живут порталы, доска при этом продолжает жить своей жизнью */
 .fx { position: absolute; inset: 0; pointer-events: none; z-index: 7; }
-.fx .portal { position: absolute; width: var(--w, 56px); height: var(--w, 56px); display: grid; place-items: center; }
+.fx .portal { position: absolute; width: var(--w, 56px); height: var(--w, 56px); display: grid; place-items: center; animation: portalLife 1.2s linear forwards; }
+@keyframes portalLife {
+  0%, 95% { visibility: visible; opacity: 1; }
+  100% { visibility: hidden; opacity: 0; }
+}
 .fx .portal .disc {
   position: absolute; inset: 0; border-radius: 50%;
   background: radial-gradient(circle at 50% 50%, #150A22 0%, var(--portal-3) 46%, var(--portal-2) 78%, transparent 80%);
@@ -825,8 +829,15 @@ body.dragBoard .ghost {
   55% { transform: scale(1.16) rotate(0deg); opacity: 1; }
   100% { transform: scale(1) rotate(0deg); opacity: 1; }
 }
-/* фигура, которая ещё «в портале» на клетке-цели, ждёт своего выхода */
-.sq.covered > * { opacity: 0; }
+/* Фигура, которая ещё «в портале» на клетке-цели, ждёт своего выхода.
+   Прячем её анимацией, а не классом-состоянием: у анимации есть конец, поэтому
+   фигура не может остаться невидимой, если таймеры в свёрнутом WebView замрут. */
+.sq.covered > * { animation: coveredHold .9s linear both; }
+@keyframes coveredHold {
+  0% { opacity: 0; }
+  99% { opacity: 0; }
+  100% { opacity: 1; }
+}
 
 /* Арена */
 .arbase { margin-bottom: 10px; }
@@ -3556,6 +3567,7 @@ function renderGame() {
   else if (G.game === 'chess') renderChess();
   else renderCheckers();
   renderOverlay();
+  fxSettle();          // доска перерисована: если портала нет, прятать больше нечего
 }
 
 function promptText() {
@@ -4222,7 +4234,7 @@ function renderChess() {
     if (v.check === b) cls += ' check';
     if (sel === b) cls += ' sel';
     if (targets.includes(b)) cls += ' tgt';
-    if (coverTo === b) cls += ' covered';
+    if (coverTo === b && fxLayer()) cls += ' covered';
     const btn = document.createElement('button');
     btn.className = cls;
     const p = v.board[b];
@@ -4272,7 +4284,7 @@ function renderCheckers() {
     if (lastPath.includes(b)) cls += ' last';
     if (ckSel.includes(b)) cls += ' sel';
     if (next.includes(b)) cls += ' tgt';
-    if (coverTo === b) cls += ' covered';
+    if (coverTo === b && fxLayer()) cls += ' covered';
     const btn = document.createElement('button');
     btn.className = cls;
     const p = v.board[b];
@@ -4315,7 +4327,27 @@ function squareClick(b) {
 // ---- Перетаскивание фигур (шахматы и шашки) ----
 let drag = null;
 let coverTo = null;        // клетка, где фигура ещё «в портале»: её временно прячем
+let fxUntil = 0;           // до какого времени (мс) портал считается «в полёте»
 const PORTAL_GAMES = ['chess', 'checkers'];
+
+// слой порталов, пока полёт идёт: по времени, а не по таймерам — иначе в свёрнутом
+// WebView таймер замирает и фигура на клетке-цели остаётся невидимой навсегда
+function fxLayer() {
+  const fx = $('fx');
+  return fx && Date.now() < fxUntil ? fx : null;
+}
+
+// страховка: полёт кончился (или его не было) — раскрываем клетки и убираем порталы
+function fxSettle() {
+  const fx = $('fx');
+  if (!fx || Date.now() < fxUntil) return;
+  coverTo = null;
+  fxUntil = 0;
+  fx.classList.remove('busy');
+  fx.innerHTML = '';
+  const g = $('grid');
+  if (g) g.querySelectorAll('.sq.covered').forEach(sq => sq.classList.remove('covered'));
+}
 const squareAt = (x, y) => {
   const el = document.elementFromPoint(x, y);
   const sq = el && el.closest ? el.closest('.sq') : null;
@@ -4393,18 +4425,11 @@ function portalFlight(from, to, html) {
   };
   const out = spawn(a, 'out');
   fx.classList.add('busy');
-  coverTo = to;           // на клетке-цели настоящая фигура ждёт за порталом
-  setTimeout(() => {
-    const inn = spawn(b, 'in');
-    setTimeout(() => inn.remove(), 780);
-  }, 300);
+  coverTo = to;                  // на клетке-цели настоящая фигура ждёт за порталом
+  fxUntil = Date.now() + 880;
+  setTimeout(() => spawn(b, 'in'), 300);   // второй портал открывается на клетке-цели
   setTimeout(() => out.remove(), 660);
-  setTimeout(() => {
-    coverTo = null;
-    fx.classList.remove('busy');
-    const g = $('grid');
-    if (g) g.querySelectorAll('.sq.covered').forEach(s2 => s2.classList.remove('covered'));
-  }, 920);
+  setTimeout(fxSettle, 900);               // конец полёта: всё раскрываем
   return true;
 }
 
@@ -4459,6 +4484,16 @@ function dragCancel() {
   sel = d.prevSel; ckSel = d.prevCk;
   renderGame();
 }
+
+// вернулись в приложение — вкладка могла простоять в фоне: гасим незаконченный полёт,
+// чтобы фигура не осталась спрятанной за порталом, который уже никто не уберёт
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState !== 'visible') return;
+  fxUntil = 0;
+  fxSettle();
+  boardTiltEnd();
+  if (drag) dragCancel();
+});
 
 window.addEventListener('pointerup', e => {
   if (!drag) return;

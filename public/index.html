@@ -703,7 +703,7 @@ body { padding-bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom, 0px));
 .grid.t3 .sq { border-radius: 22px; font-size: 40px; font-weight: 700; background: var(--surface); }
 .grid.t3 .sq.x { color: var(--primary); }
 .grid.t3 .sq.o { color: var(--tertiary); }
-.grid.t8 .sq { font-size: 26px; border-radius: 0; position: relative; }
+.grid.t8 .sq { font-size: 26px; border-radius: 0; position: relative; touch-action: none; }   /* держим фигуру пальцем: страница не прокручивается */
 .grid.t8 .sq.l { background: var(--sq-light); }
 .grid.t8 .sq.d { background: var(--sq-dark); }
 .grid.t8 .sq.last { background: var(--tertiary-container); }

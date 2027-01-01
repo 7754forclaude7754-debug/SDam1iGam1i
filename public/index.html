@@ -759,6 +759,75 @@ body { padding-bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom, 0px));
 .ghost .pc { font-size: 46px; }
 .ghost .man { width: 100%; height: 100%; font-size: 26px; min-height: 0; }
 
+/* ---- Перетаскивание фигур: пролёт доски и портал (шахматы, шашки) ----
+   Пока фигуру держат, доска слегка «улетает» в сторону перетягивания
+   (наклон + сдвиг по курсору) и подсвечивает клетку, куда фигура попадёт.
+   На отпускании фигура проваливается в портал под собой и выныривает
+   из портала, открывшегося на клетке-цели. Место фигуры на доске анимация
+   не трогает: двигаются только слои поверх доски. */
+#gridArea { position: relative; perspective: 900px; }
+#gridArea > .grid { transform-style: preserve-3d; transition: transform .5s cubic-bezier(.2, .7, .3, 1); }
+body.dragBoard #gridArea > .grid.t8 {
+  transform: translate3d(var(--tx, 0px), var(--ty, 0px), 0)
+             rotateX(var(--bx, 0deg)) rotateY(var(--by, 0deg)) scale(1.035);
+  transition: transform .16s ease-out;
+  box-shadow: 0 26px 46px -24px var(--shade-strong), 0 0 0 1px var(--portal-2-soft);
+}
+body.dragBoard .ghost {
+  transform: translate(-50%, -115%) scale(1.06);
+  filter: drop-shadow(0 14px 18px var(--shade-strong));
+}
+.grid.t8 .sq.landing { box-shadow: inset 0 0 0 3px var(--primary); }
+.grid.t8 .sq.landing.bad { box-shadow: inset 0 0 0 2px var(--on-surface-variant); }
+.grid.t8 .sq.landing::before {
+  content: ''; position: absolute; inset: 16%; border-radius: 50%;
+  border: 2px dashed var(--primary); opacity: .8;
+  animation: landPulse 1.05s ease-in-out infinite;
+}
+.grid.t8 .sq.landing.bad::before { border-color: var(--on-surface-variant); animation: none; opacity: .4; }
+@keyframes landPulse {
+  0%, 100% { transform: scale(.84); opacity: .45; }
+  50% { transform: scale(1.04); opacity: .95; }
+}
+
+/* слой поверх доски: в нём живут порталы, доска при этом продолжает жить своей жизнью */
+.fx { position: absolute; inset: 0; pointer-events: none; z-index: 7; }
+.fx .portal { position: absolute; width: var(--w, 56px); height: var(--w, 56px); display: grid; place-items: center; }
+.fx .portal .disc {
+  position: absolute; inset: 0; border-radius: 50%;
+  background: radial-gradient(circle at 50% 50%, #150A22 0%, var(--portal-3) 46%, var(--portal-2) 78%, transparent 80%);
+  box-shadow: 0 0 0 2px var(--portal-2), 0 0 22px 6px var(--portal-2-soft), inset 0 0 18px 4px rgba(0, 0, 0, .55);
+}
+.fx .portal .ring {
+  position: absolute; inset: -16%; border-radius: 50%;
+  background: conic-gradient(from 0deg, transparent 0deg, var(--portal-2) 90deg, transparent 200deg, var(--portal-1) 300deg, transparent 360deg);
+  -webkit-mask: radial-gradient(circle, transparent 60%, #000 63%);
+  mask: radial-gradient(circle, transparent 60%, #000 63%);
+  animation: portalSpin 1.1s linear infinite;
+}
+.fx .portal .pawn { position: relative; z-index: 2; display: grid; place-items: center; width: 100%; height: 100%; }
+.fx .portal .pc { font-size: calc(var(--w, 56px) * .82); line-height: 1; }
+.fx .portal .man { width: 68%; font-size: 18px; }
+.fx .portal.out .disc { animation: portalOpen .2s ease-out both, portalClose .24s .36s ease-in forwards; }
+.fx .portal.in .disc { animation: portalOpen .22s ease-out both, portalClose .28s .52s ease-in forwards; }
+.fx .portal.out .pawn { animation: portalSuck .34s .14s cubic-bezier(.5, 0, .9, .4) both; }
+.fx .portal.in .pawn { animation: portalSpit .42s .1s cubic-bezier(.16, .9, .3, 1.2) both; }
+@keyframes portalOpen { from { transform: scale(.15); opacity: 0; } to { transform: scale(1); opacity: 1; } }
+@keyframes portalClose { from { transform: scale(1); opacity: 1; } to { transform: scale(.12); opacity: 0; } }
+@keyframes portalSpin { to { transform: rotate(360deg); } }
+@keyframes portalSuck {
+  0% { transform: scale(1) rotate(0deg); opacity: 1; }
+  70% { transform: scale(.42) rotate(140deg); opacity: .85; }
+  100% { transform: scale(.05) rotate(240deg); opacity: 0; }
+}
+@keyframes portalSpit {
+  0% { transform: scale(.05) rotate(-200deg); opacity: 0; }
+  55% { transform: scale(1.16) rotate(0deg); opacity: 1; }
+  100% { transform: scale(1) rotate(0deg); opacity: 1; }
+}
+/* фигура, которая ещё «в портале» на клетке-цели, ждёт своего выхода */
+.sq.covered > * { opacity: 0; }
+
 /* Арена */
 .arbase { margin-bottom: 10px; }
 .basebar { display: flex; align-items: center; gap: 10px; font-size: 13px; margin: 4px 0; }
@@ -1369,6 +1438,10 @@ body[data-tab="stats"] { --port-halo: var(--portal-4-soft); }
   .splashVortex, .splashVortex::after, .splashHint, .splashBar span,
   .splashFig, .splashFig svg { animation: none !important; }
   .splashBar span { width: 100%; transform: none; opacity: .55; }
+  /* перетаскивание без движения: наклона доски, пульса и порталов нет */
+  body.dragBoard #gridArea > .grid.t8 { transform: none !important; box-shadow: none !important; }
+  .grid.t8 .sq.landing::before { animation: none !important; }
+  .fx { display: none !important; }
 }
 </style>
 <noscript><style>.splash { display: none !important; }</style></noscript>
@@ -1835,6 +1908,7 @@ body[data-tab="stats"] { --port-halo: var(--portal-4-soft); }
 
       <div id="gridArea" class="hidden">
         <div class="grid" id="grid"></div>
+        <div class="fx" id="fx" aria-hidden="true"></div>
       </div>
 
       <div id="seaArea" class="hidden">
@@ -4148,6 +4222,7 @@ function renderChess() {
     if (v.check === b) cls += ' check';
     if (sel === b) cls += ' sel';
     if (targets.includes(b)) cls += ' tgt';
+    if (coverTo === b) cls += ' covered';
     const btn = document.createElement('button');
     btn.className = cls;
     const p = v.board[b];
@@ -4197,6 +4272,7 @@ function renderCheckers() {
     if (lastPath.includes(b)) cls += ' last';
     if (ckSel.includes(b)) cls += ' sel';
     if (next.includes(b)) cls += ' tgt';
+    if (coverTo === b) cls += ' covered';
     const btn = document.createElement('button');
     btn.className = cls;
     const p = v.board[b];
@@ -4238,15 +4314,103 @@ function squareClick(b) {
 
 // ---- Перетаскивание фигур (шахматы и шашки) ----
 let drag = null;
+let coverTo = null;        // клетка, где фигура ещё «в портале»: её временно прячем
+const PORTAL_GAMES = ['chess', 'checkers'];
 const squareAt = (x, y) => {
   const el = document.elementFromPoint(x, y);
   const sq = el && el.closest ? el.closest('.sq') : null;
   return sq ? Number(sq.dataset.b) : null;
 };
 
+// куда может попасть фигура, которую тащат: в шахматах — поля легальных ходов,
+// в шашках — первый шаг любого хода с этого поля
+function landingTargets(b) {
+  if (!G || b === null || b === undefined) return [];
+  if (G.game === 'chess') return G.legal.filter(m => m.from === b).map(m => m.to);
+  if (G.game === 'checkers') {
+    const set = new Set();
+    for (const m of G.legal) {
+      if (m.path[0] !== b || m.path.length < 2) continue;
+      set.add(m.path[1]);
+    }
+    return [...set];
+  }
+  return [];
+}
+
+// «пролёт»: доска наклоняется и уезжает вслед за пальцем — в ту же сторону
+function boardTilt(x, y) {
+  const grid = $('grid');
+  if (!grid || reduceMotion) return;
+  const r = grid.getBoundingClientRect();
+  if (!r.width || !r.height) return;
+  const dx = Math.max(-1, Math.min(1, (x - (r.left + r.width / 2)) / (r.width / 2)));
+  const dy = Math.max(-1, Math.min(1, (y - (r.top + r.height / 2)) / (r.height / 2)));
+  document.body.classList.add('dragBoard');
+  grid.style.setProperty('--by', (dx * 7).toFixed(2) + 'deg');
+  grid.style.setProperty('--bx', (-dy * 7).toFixed(2) + 'deg');
+  grid.style.setProperty('--tx', (dx * 8).toFixed(1) + 'px');
+  grid.style.setProperty('--ty', (dy * 8).toFixed(1) + 'px');
+}
+
+function boardTiltEnd() {
+  document.body.classList.remove('dragBoard');
+  const grid = $('grid');
+  if (!grid) return;
+  ['--bx', '--by', '--tx', '--ty'].forEach(v => grid.style.removeProperty(v));
+}
+
+// индикатор: подсвечиваем клетку под фигурой и показываем, попадёт ли она туда
+function markLanding(b) {
+  const grid = $('grid');
+  if (!grid) return;
+  grid.querySelectorAll('.sq.landing').forEach(s => s.classList.remove('landing', 'bad'));
+  if (b === null || b === undefined) return;
+  const sq = grid.querySelector(`[data-b="${b}"]`);
+  if (!sq) return;
+  sq.classList.add('landing');
+  if (!landingTargets(drag ? drag.b : null).includes(b)) sq.classList.add('bad');
+}
+
+// портал: фигура проваливается в портал под собой и выходит из портала на клетке-цели
+function portalFlight(from, to, html) {
+  const grid = $('grid'), fx = $('fx');
+  if (reduceMotion || !html || !grid || !fx || from === to) return false;
+  const a = grid.querySelector(`[data-b="${from}"]`);
+  const b = grid.querySelector(`[data-b="${to}"]`);
+  if (!a || !b) return false;
+  const fr = fx.getBoundingClientRect();
+  const spawn = (sq, cls) => {
+    const r = sq.getBoundingClientRect();
+    const el = document.createElement('div');
+    el.className = 'portal ' + cls;
+    el.style.setProperty('--w', Math.max(24, Math.round(r.width || 56)) + 'px');
+    el.style.left = (r.left - fr.left) + 'px';
+    el.style.top = (r.top - fr.top) + 'px';
+    el.innerHTML = '<span class="disc"></span><span class="ring"></span><span class="pawn">' + html + '</span>';
+    fx.appendChild(el);
+    return el;
+  };
+  const out = spawn(a, 'out');
+  fx.classList.add('busy');
+  coverTo = to;           // на клетке-цели настоящая фигура ждёт за порталом
+  setTimeout(() => {
+    const inn = spawn(b, 'in');
+    setTimeout(() => inn.remove(), 780);
+  }, 300);
+  setTimeout(() => out.remove(), 660);
+  setTimeout(() => {
+    coverTo = null;
+    fx.classList.remove('busy');
+    const g = $('grid');
+    if (g) g.querySelectorAll('.sq.covered').forEach(s2 => s2.classList.remove('covered'));
+  }, 920);
+  return true;
+}
+
 $('grid').addEventListener('pointerdown', e => {
   const sq = e.target.closest ? e.target.closest('.sq') : null;
-  if (!sq || !G || G.over || (G.game !== 'chess' && G.game !== 'checkers')) return;
+  if (!sq || !G || G.over || !PORTAL_GAMES.includes(G.game)) return;
   const b = Number(sq.dataset.b);
   const p = G.view.board[b];
   const myColor = G.seat === 0 ? 'w' : 'b';
@@ -4278,22 +4442,52 @@ window.addEventListener('pointermove', e => {
     drag.ghost.style.left = e.clientX + 'px';
     drag.ghost.style.top = e.clientY + 'px';
   }
+  if (drag.canDrag) {
+    boardTilt(e.clientX, e.clientY);
+    markLanding(squareAt(e.clientX, e.clientY));
+  }
 });
+
+// прерванное перетаскивание (жест отменили, окно потеряло фокус) — без портала
+function dragCancel() {
+  if (!drag) return;
+  const d = drag;
+  drag = null;
+  if (d.ghost) d.ghost.remove();
+  boardTiltEnd();
+  markLanding(null);
+  sel = d.prevSel; ckSel = d.prevCk;
+  renderGame();
+}
 
 window.addEventListener('pointerup', e => {
   if (!drag) return;
   const d = drag;
   drag = null;
   if (d.ghost) d.ghost.remove();
-  if (!d.moved) return squareClick(d.b); // обычный тап
+  if (d.canDrag) { boardTiltEnd(); markLanding(null); }
+  if (!d.moved) {
+    // обычный тап: если так добираем фигуру до цели — тоже отправляем её порталом
+    const from = G && G.game === 'chess' ? sel : (ckSel.length ? ckSel[ckSel.length - 1] : null);
+    if (from !== null && from !== undefined && from !== d.b && G && G.myTurn && !G.over && landingTargets(from).includes(d.b)) {
+      const fig = $('grid').querySelector(`[data-b="${from}"] > *`);
+      portalFlight(from, d.b, fig ? fig.outerHTML : '');
+    }
+    return squareClick(d.b);
+  }
   const target = squareAt(e.clientX, e.clientY);
   if (target === null) {
     // бросили вне доски: возвращаем прежнее выделение
     sel = d.prevSel; ckSel = d.prevCk;
     return renderGame();
   }
+  // попали туда, куда фигура правда может пойти — отправляем её порталом
+  if (d.canDrag && target !== d.b && landingTargets(d.b).includes(target)) portalFlight(d.b, target, d.html);
   squareClick(target);
 });
+
+window.addEventListener('pointercancel', dragCancel);
+window.addEventListener('blur', dragCancel);
 
 // ---- Статистика ----
 async function loadStats() {
